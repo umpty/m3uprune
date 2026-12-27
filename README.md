@@ -29,15 +29,16 @@ m3uprune check list.m3u
 ```
 
 ```
-dead     line 21     Channel 10                       404, twice, 11 minutes apart
-double   line 33     News 24                          same stream as line 5
+dead     line 21     Old Channel                      404, twice, 11 minutes apart
+double   line 5      News 24 HD                       same channel as line 3, by its name
+double   line 27     News 24                          same stream as line 3
 
-works            38
+works            12
 dead              1
 refused           0
 unsure            0
 not checked       0
-doubles           1   1 same stream
+doubles           2   1 same stream, 1 same channel by its name
 ```
 
 Then write a new list without the dead channels and those with exactly the same address. Every other byte stays, and the old list is not touched:
@@ -59,7 +60,7 @@ m3uprune check --resume list.m3u
 
 ### Why it takes its time
 
-Most accounts allow one connection, and many providers count it for a while after it is closed. A tool that asks faster is refused, and calls channels dead that work. So this one watches one channel at a time for each provider, learns how long the pause has to be, and stops after ten bad answers in a row. When the account says that it allows more connections, it uses up to four and leaves one free for you.
+Most accounts allow one connection, and many providers count it for a while after it is closed. A tool that asks faster is refused, and calls channels dead that work. So this one watches one channel at a time for each provider, learns how long the pause has to be, and stops after ten bad answers in a row. Count on three to ten seconds for a channel, and on eleven minutes more when something does not work. Ctrl-C stops the check, and `--resume` goes on with it. When the account says that it allows more connections, it uses up to four and leaves one free for you.
 
 A channel is only called dead when the server says twice, ten minutes apart, that it does not exist, while other channels of the same provider work. Everything else is called refused or unsure, with the reason, and stays in the list.
 

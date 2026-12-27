@@ -94,6 +94,7 @@ fn uses_what_the_account_allows_and_leaves_one_free() {
         "{}",
         ran.err
     );
+    assert_eq!(ran.err.matches("allows").count(), 1);
     assert_eq!(place.check(&["--connections", "1"]).code, Some(0));
     assert_eq!(provider.most_refused_in_a_row(), 0);
 }

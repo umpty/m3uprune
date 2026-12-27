@@ -301,7 +301,10 @@ impl Worker<'_> {
                     .min(shared.plan.connections),
                 None => 1,
             };
-            if let Some(account) = account {
+            // In the second round it was told already.
+            if let Some(account) = account
+                && self.asked_at.is_empty()
+            {
                 self.tell(Event::Account {
                     host: request.host(),
                     account,
