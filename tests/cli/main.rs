@@ -1,9 +1,10 @@
-use std::process::Command;
+#![forbid(unsafe_code)]
 
-#[test]
-fn prints_greeting() {
-    let binary = env!("CARGO_BIN_EXE_m3uprune");
-    let output = Command::new(binary).output().unwrap();
-    assert!(output.status.success());
-    assert_eq!(String::from_utf8_lossy(&output.stdout), "hello, world\n");
-}
+mod answers;
+mod clean;
+mod common;
+mod help;
+mod interruption;
+mod limits;
+mod provider;
+mod secrets;

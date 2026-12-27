@@ -8,6 +8,25 @@ license = "MIT"
 repository = "https://github.com/umpty/m3uprune"
 
 [dependencies]
+clap = { version = "4.6.10", default-features = false, features = ["std", "derive", "help", "usage", "error-context", "suggestions", "wrap_help"] }
+clap_complete = "4.6.12"
+clap_mangen = "0.3.4"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+signal-hook = "0.4.6"
+tempfile = "3.27.0"
+thiserror = "2.0.21"
+ureq = { version = "3.6.0", default-features = false, features = ["rustls"] }
+rustls = { version = "0.23", default-features = false, features = ["std"] }
+url = "2.5.9"
+aho-corasick = "1.1.5"
+base64 = "0.23.1"
+getrandom = "0.4.4"
+
+[[bench]]
+name = "budgets"
+harness = false
 
 [lints.rust]
 unsafe_code = "deny"
@@ -42,3 +61,6 @@ must_use_candidate = "allow"
 codegen-units = 1
 lto = "thin"
 strip = "debuginfo"
+
+[dev-dependencies]
+proptest = "1.12.0"
