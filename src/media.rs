@@ -131,6 +131,7 @@ fn mpeg_frame_length(header: [u8; 6]) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
 
     fn packets(size: usize, before: usize, count: usize) -> Vec<u8> {
         let mut bytes = vec![0; before];
@@ -206,6 +207,14 @@ mod tests {
             ("", Content::Unknown),
         ] {
             assert_eq!(recognise(text.as_bytes()), content, "{text}");
+        }
+    }
+
+    proptest! {
+        #[test]
+        fn any_bytes_are_judged(bytes in proptest::collection::vec(any::<u8>(), 0..2000), start in 0_usize..4) {
+            let start = [&b"\xff\xfb"[..], b"\xff\xf1", b"\x47", b"<mpd"][start];
+            let _ = recognise(&[start, &bytes].concat());
         }
     }
 }

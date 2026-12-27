@@ -60,6 +60,7 @@ fn milliseconds_of(duration: &str) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
 
     #[test]
     fn reads_variants() {
@@ -84,5 +85,12 @@ mod tests {
             parse("#EXTM3U\n#EXTINF:99999999999999999999,\n#EXT-X-KEY:METHOD=NONE"),
             List::Segments(Segments::default())
         );
+    }
+
+    proptest! {
+        #[test]
+        fn any_text_is_read(text in "(#EXTINF:|#EXT-X-KEY:|#EXT-X-STREAM-INF:|[0-9.,]{0,30}|\\PC{0,10}|\n){0,40}") {
+            let _ = parse(&text);
+        }
     }
 }

@@ -170,6 +170,7 @@ fn is_deceiving(character: char) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
 
     fn mask() -> Mask {
         Mask::new(["marker.user", "s3cretMARK", "ab"].map(String::from))
@@ -215,5 +216,14 @@ mod tests {
             escape_json("\"\u{9b}\u{e0001}é\""),
             "\"\\u009b\\udb40\\udc01é\""
         );
+    }
+
+    proptest! {
+        #[test]
+        fn no_text_brings_a_login_out(before in "\\PC{0,12}", after in "\\PC{0,12}") {
+            let shown = mask().show(&format!("{before}s3cretMARK{after} http://{before}/{after}?password={after}"));
+            prop_assert!(!shown.to_lowercase().contains("s3cretmark"));
+            prop_assert!(!shown.chars().any(char::is_control));
+        }
     }
 }
