@@ -3,7 +3,7 @@
 use std::process::{Child, Stdio};
 use std::time::{Duration, Instant};
 
-use crate::common::{Place, Ran, lines};
+use crate::common::{Place, Ran};
 use crate::provider::{Provider, Reply};
 
 fn wait_for(what: &str, is_true: impl Fn() -> bool) {
@@ -50,6 +50,7 @@ fn only_one_check_runs_at_a_time() {
 #[cfg(unix)]
 #[test]
 fn stops_at_once_and_goes_on_later() {
+    use crate::common::lines;
     use crate::provider::packets;
     let provider = Provider::with(&[
         ("/a", Reply::Live),

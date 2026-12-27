@@ -82,11 +82,12 @@ impl Place {
             "list.m3u",
             "--allow-local",
             "127.0.0.1",
-            "--again-after",
-            "1s",
             "--timeout",
             "2",
         ];
+        if !more.contains(&"--again-after") {
+            arguments.extend(["--again-after", "1s"]);
+        }
         arguments.extend(more);
         self.run(&arguments)
     }

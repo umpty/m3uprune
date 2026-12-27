@@ -34,6 +34,7 @@ fn lane(channels: usize, has_login: bool) -> Lane {
         (0..channels).collect(),
         &[],
         has_login,
+        AGAIN_AFTER,
     )
 }
 
@@ -77,6 +78,7 @@ impl Simulated {
             self.over_limit += 1;
             return match self.refusal {
                 Refusal::Status(403) => Answer::Refused(403).into(),
+                Refusal::Status(404) => Answer::Gone(404).into(),
                 Refusal::Status(status) => Answer::Status(status).into(),
                 Refusal::Film => Outcome {
                     answer: Answer::Works,
@@ -100,10 +102,10 @@ impl Simulated {
         let mut lane = lane(channels, true);
         lane.width = width;
         lane.first_round(self)?;
-        let again = (0..channels)
-            .filter(|channel| self.last(*channel) != Some(Answer::Works))
-            .collect();
-        lane.second_round(self, again)
+        let again = (0..channels).filter(|channel| self.last(*channel) != Some(Answer::Works));
+        let is_missing = |channel: &usize| self.last(*channel).is_some_and(Answer::is_gone);
+        let (missing, others): (Vec<usize>, Vec<usize>) = again.partition(is_missing);
+        lane.second_round(self, &missing, &others)
     }
 
     /// Works when it ever did, unless it was found out to be a notice.
@@ -169,7 +171,8 @@ impl Provider for Simulated {
     }
 }
 
-const REFUSALS: [Refusal; 4] = [
+const REFUSALS: [Refusal; 5] = [
+    Refusal::Status(404),
     Refusal::Status(403),
     Refusal::Status(429),
     Refusal::Status(458),
@@ -307,7 +310,7 @@ fn a_server_without_logins_can_be_dead_as_a_whole() {
     provider.gone = (0..100).collect();
     let mut lane = lane(100, false);
     lane.first_round(&mut provider).unwrap();
-    lane.second_round(&mut provider, (0..100).collect())
+    lane.second_round(&mut provider, &(0..100).collect::<Vec<usize>>(), &[])
         .unwrap();
     assert_eq!(provider.dead().len(), 100);
 }

@@ -34,6 +34,7 @@ fn live(count: usize) -> Vec<(String, Reply)> {
 fn no_refusal_makes_a_working_channel_dead() {
     let refusals = [
         ("403", Reply::Status(403)),
+        ("404", Reply::Status(404)),
         ("429", Reply::Status(429)),
         ("458", Reply::Status(458)),
         ("empty", Reply::Body(Vec::new())),
@@ -53,7 +54,8 @@ fn no_refusal_makes_a_working_channel_dead() {
                     linger: Duration::from_millis(2500),
                     refusal: Some(refusal),
                 });
-                let (code, verdicts) = Place::with(&channels(&provider, 6)).verdicts(&[]);
+                let (code, verdicts) =
+                    Place::with(&channels(&provider, 6)).verdicts(&["--again-after", "4s"]);
                 let kinds: Vec<&str> = verdicts.iter().map(|(kind, _)| kind.as_str()).collect();
                 assert_eq!(
                     kinds,

@@ -78,6 +78,7 @@ One command installs and updates it on Linux, macOS and Windows, with the umpty 
 ## Choices
 
 - **A no counts when it is clear, comes twice, and comes from a provider that works.** Clear is 404, 410 or a server name that does not exist. In between are ten minutes. Around the second one a channel that worked before has to work again. Without this, a provider that breaks down with 404 during the check would lose every channel.
+- **The second no is asked for in silence.** A provider may say of a stream too many that it does not exist. So the second time these channels go first, and none is asked for within a minute after a stream.
 - **The pause is learned.** It starts at one second, doubles when a refusal turns out to come from the limit, and halves after twenty channels in a row that work.
 - **The same film for two channels is a notice.** A film that says that there are too many connections looks like a channel. It shows when two channels with different names give the same bytes, end at the same address after a redirect, or give the same segment. A provider that starts every stream with the same announcement is then called unsure, which removes nothing.
 - **A name that does not exist counts only while other servers answer.** Otherwise a cable that is out makes everything dead.

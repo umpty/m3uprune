@@ -356,10 +356,10 @@ mod tests {
             "http://me:pw@h/live/us%40er/word/1.ts?token=t%3D1",
             &[("Cookie", "c=1")],
         ));
-        for secret in [
+        for spelling in [
             "me", "pw", "us%40er", "us@er", "word", "t%3D1", "t=1", "c=1",
         ] {
-            assert!(found.iter().any(|known| known == secret), "{secret}");
+            assert!(found.iter().any(|known| known == spelling));
         }
     }
 }

@@ -21,6 +21,24 @@ const MOST_PROVIDERS_AT_ONCE: usize = 16;
 const LOOKS_AT_A_FULL_ACCOUNT: u32 = 8;
 const STEP: Duration = Duration::from_millis(100);
 
+/// What a lane asks once more.
+#[derive(Default)]
+struct Again {
+    /// Channels that were gone, for which the second answer decides.
+    missing: Vec<usize>,
+    others: Vec<usize>,
+}
+
+impl Again {
+    fn first(&self) -> Option<usize> {
+        self.missing.first().or(self.others.first()).copied()
+    }
+
+    fn len(&self) -> usize {
+        self.missing.len() + self.others.len()
+    }
+}
+
 /// One thing to watch, however often it is in the list.
 #[derive(Clone)]
 pub struct Subject {
@@ -93,26 +111,34 @@ pub fn check(
     });
     let mut histories = known.to_vec();
     let again_after = shared.plan.again_after;
-    let lanes = lanes(&shared.subjects, &histories);
+    let lanes = lanes(&shared.subjects, &histories, again_after);
     let first = start(&shared, lanes, Vec::new());
     let Some(lanes) = listen(&first, &mut histories, &mut tell) else {
         is_stopped.store(true, Ordering::Relaxed);
         return false;
     };
-    let mut again: Vec<(Lane, Vec<usize>)> = Vec::new();
+    let mut again: Vec<(Lane, Again)> = Vec::new();
     for lane in lanes {
-        let waiting = |subject: &usize| {
+        let is_waiting = |subject: &usize| {
             let history = &histories[*subject];
             history.first.is_some() && !history.is_settled(again_after)
         };
-        let mut subjects: Vec<usize> = lane.channels.iter().copied().filter(waiting).collect();
-        subjects.sort_by_key(|subject| histories[*subject].first.map(|attempt| attempt.at));
-        if !subjects.is_empty() {
-            again.push((lane, subjects));
+        let is_missing = |subject: &usize| {
+            histories[*subject]
+                .first
+                .is_some_and(|attempt| attempt.answer.is_gone())
+        };
+        let mut waiting: Vec<usize> = lane.channels.iter().copied().filter(is_waiting).collect();
+        waiting.sort_by_key(|subject| histories[*subject].first.map(|attempt| attempt.at));
+        let (missing, others) = waiting.into_iter().partition(is_missing);
+        let asked = Again { missing, others };
+        if asked.len() > 0 {
+            again.push((lane, asked));
         }
     }
-    again.sort_by_key(|(_, subjects)| histories[subjects[0]].first.map(|attempt| attempt.at));
-    let count = again.iter().map(|(_, subjects)| subjects.len()).sum();
+    let first_asked = |again: &Again| histories[again.first()?].first.map(|attempt| attempt.at);
+    again.sort_by_key(|(_, again)| first_asked(again));
+    let count = again.iter().map(|(_, again)| again.len()).sum();
     if count == 0 {
         return true;
     }
@@ -172,11 +198,7 @@ enum Told {
 
 /// Lets a number of threads work on the lanes. The first round has no times at
 /// which channels were asked before.
-fn start(
-    shared: &Arc<Shared>,
-    lanes: Vec<(Lane, Vec<usize>)>,
-    asked_at: Vec<u64>,
-) -> Receiver<Told> {
+fn start(shared: &Arc<Shared>, lanes: Vec<(Lane, Again)>, asked_at: Vec<u64>) -> Receiver<Told> {
     let (sender, receiver) = mpsc::channel();
     let threads = lanes.len().min(MOST_PROVIDERS_AT_ONCE);
     let lanes = Arc::new(Mutex::new(VecDeque::from(lanes)));
@@ -203,7 +225,7 @@ fn start(
                     sender: &sender,
                     asked_at: &asked_at,
                 }
-                .work(lane, again);
+                .work(lane, &again);
             }
         });
     }
@@ -222,19 +244,22 @@ impl Worker<'_> {
         let _ = self.sender.send(Told::Event(event));
     }
 
-    fn work(&mut self, mut lane: Lane, again: Vec<usize>) {
+    fn work(&mut self, mut lane: Lane, again: &Again) {
         let is_first = self.asked_at.is_empty();
         let result = if is_first {
             self.open_accounts(&mut lane)
                 .and_then(|()| lane.first_round(self).map_err(Missing::Stopped))
-        } else if let Some(first) = again.first().copied() {
+        } else if let Some(first) = again.first() {
             let is_going_on = self.rest_until_due(first);
             let opened = if is_going_on {
                 self.open_accounts(&mut lane)
             } else {
                 Err(Missing::Stopped(Stop::Interrupted))
             };
-            opened.and_then(|()| lane.second_round(self, again).map_err(Missing::Stopped))
+            opened.and_then(|()| {
+                lane.second_round(self, &again.missing, &again.others)
+                    .map_err(Missing::Stopped)
+            })
         } else {
             Ok(())
         };
@@ -410,7 +435,7 @@ impl Provider for Worker<'_> {
 
 /// Divides the subjects over providers. Servers with the same login are one
 /// provider, and so are all logins at one server.
-fn lanes(subjects: &[Subject], known: &[History]) -> Vec<(Lane, Vec<usize>)> {
+fn lanes(subjects: &[Subject], known: &[History], quiet: Duration) -> Vec<(Lane, Again)> {
     let mut parents: Vec<usize> = (0..subjects.len()).collect();
     let mut hosts: HashMap<String, usize> = HashMap::new();
     let mut logins: HashMap<&Login, usize> = HashMap::new();
@@ -451,7 +476,10 @@ fn lanes(subjects: &[Subject], known: &[History]) -> Vec<(Lane, Vec<usize>)> {
             .copied()
             .filter(|index| known[*index].works())
             .collect();
-        (Lane::new(members, new, &working, has_login), Vec::new())
+        (
+            Lane::new(members, new, &working, has_login, quiet),
+            Again::default(),
+        )
     };
     lanes.into_iter().map(lane).collect()
 }
@@ -496,7 +524,7 @@ mod tests {
         ]
         .map(subject)
         .into();
-        let lanes: Vec<_> = lanes(&subjects, &[History::default(); 5])
+        let lanes: Vec<_> = lanes(&subjects, &[History::default(); 5], Duration::ZERO)
             .into_iter()
             .map(|(lane, _)| (lane.channels, lane.has_login))
             .collect();
