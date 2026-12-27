@@ -1,15 +1,22 @@
+//! Finds dead and double channels in an IPTV playlist without breaking the
+//! limits of the provider.
 #![forbid(unsafe_code)]
 
-pub fn greet(name: &str) -> String {
-    format!("hello, {name}")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn greets() {
-        assert_eq!(greet("world"), "hello, world");
-    }
-}
+pub mod account;
+pub mod address;
+pub mod answer;
+pub mod check;
+pub mod cli;
+pub mod console;
+pub mod doubles;
+pub mod hls;
+pub mod lane;
+pub mod media;
+pub mod network;
+pub mod playlist;
+pub mod probe;
+pub mod report;
+pub mod request;
+pub mod store;
+pub mod text;
+pub mod verdict;
