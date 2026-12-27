@@ -31,7 +31,7 @@ Nobody was found who asks a second time later, or who checks that a provider sti
 
 ## What makes this one worth using
 
-It calls no channel dead because of a limit. On the same provider it keeps all 36 working channels and removes the 4 dead ones, for each of the five kinds of refusal, and is refused at most a handful of times while it learns how long the provider wants to rest.
+It calls no channel dead because of a limit. On the same provider it keeps all 36 working channels and removes the 4 dead ones, for each of the five kinds of refusal, and is refused three or four times while it learns how long the provider wants to rest. It also does when a stream too many gets 404, the answer that looks most like a dead channel. That takes half an hour instead of four minutes, and 24 refusals, never ten in a row.
 
 ## Stack
 
