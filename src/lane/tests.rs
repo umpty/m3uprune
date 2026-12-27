@@ -17,8 +17,8 @@ struct Simulated {
     no_access: HashSet<usize>,
     /// From when to when somebody else watches.
     others: Option<(u64, u64)>,
-    /// From here on every channel is said to be gone.
-    broken_from: Option<Duration>,
+    /// From when to when every channel is said to be gone, in seconds.
+    broken: Vec<(u64, u64)>,
     now: Duration,
     held: Vec<Duration>,
     first: HashMap<usize, Duration>,
@@ -50,7 +50,7 @@ impl Simulated {
             gone: (0..100).filter(|channel| channel % 10 == 9).collect(),
             no_access: HashSet::new(),
             others: None,
-            broken_from: None,
+            broken: Vec::new(),
             now: Duration::ZERO,
             held: Vec::new(),
             first: HashMap::new(),
@@ -61,9 +61,15 @@ impl Simulated {
         }
     }
 
+    fn is_broken(&self) -> bool {
+        self.broken
+            .iter()
+            .any(|(from, to)| (*from..*to).contains(&self.now.as_secs()))
+    }
+
     fn answer(&mut self, channel: usize) -> Outcome {
         self.asked += 1;
-        if self.gone.contains(&channel) || self.broken_from.is_some_and(|from| self.now >= from) {
+        if self.gone.contains(&channel) || self.is_broken() {
             return Answer::Gone(404).into();
         }
         if self.no_access.contains(&channel) {
@@ -283,7 +289,7 @@ fn a_provider_that_breaks_down_makes_no_channel_dead() {
         let mut provider = Simulated::new(1, 0, Refusal::Status(403));
         provider.gone.clear();
         provider.gone.extend([3, 50]);
-        provider.broken_from = Some(Duration::from_secs(broken_from));
+        provider.broken = vec![(broken_from, u64::MAX)];
         let _ = provider.check(100, 1);
         assert!(
             provider.dead().is_subset(&provider.gone),
@@ -313,4 +319,20 @@ fn a_server_without_logins_can_be_dead_as_a_whole() {
     lane.second_round(&mut provider, &(0..100).collect::<Vec<usize>>(), &[])
         .unwrap();
     assert_eq!(provider.dead().len(), 100);
+}
+
+#[test]
+fn a_provider_that_was_down_both_times_makes_no_channel_dead() {
+    let short = (1..60).map(|length| (610, 610 + length));
+    let long = (605..670).map(|start| (start, start + 160));
+    for (from, to) in short.chain(long) {
+        let mut provider = Simulated::new(1, 0, Refusal::Status(403));
+        provider.broken = vec![(20, 40), (from, to)];
+        let _ = provider.check(100, 1);
+        assert!(
+            provider.dead().is_subset(&provider.gone),
+            "{from} to {to}: {:?}",
+            provider.dead()
+        );
+    }
 }

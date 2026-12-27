@@ -183,6 +183,13 @@ impl Lane {
         let queue = [missing, others].concat().into();
         let mut run = Run::new(self, provider, Round::Second, queue);
         run.missing = missing.iter().copied().collect();
+        if let Some(first) = missing.first() {
+            if !run.provider.rest_until_due(*first) {
+                return Err(Stop::Interrupted);
+            }
+            // Together with the proof afterwards, this one encloses each no.
+            run.look_after_provider()?;
+        }
         run.go()?;
         while !run.unproven.is_empty() {
             run.prove()?;

@@ -15,6 +15,8 @@ pub(crate) enum Reply {
     Status(u16),
     /// A whole answer with a known length.
     Body(Vec<u8>),
+    /// An answer of which only the end tells the length.
+    Ending(Vec<u8>),
     Redirect(String),
     /// Takes the request and never answers.
     Silence,
@@ -175,6 +177,10 @@ fn answer(
                 "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n",
                 body.len()
             )?;
+            stream.write_all(&body)
+        }
+        Reply::Ending(body) => {
+            stream.write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n")?;
             stream.write_all(&body)
         }
         Reply::Redirect(target) => {
