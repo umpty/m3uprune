@@ -10,8 +10,10 @@ use crate::request::Request;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Likeness {
-    /// Exactly the same request, so nothing is lost without it.
+    /// The same address with the same options, so nothing is lost without it.
     SameStream,
+    /// The same address, played in another way: another program or sound track.
+    OtherOptions,
     /// The same stream of a provider in another container.
     OtherFormat,
     /// The same name but for the quality.
@@ -28,18 +30,34 @@ pub struct Double {
 /// Says for every channel whether an earlier one is the same.
 pub fn find(channels: &[Channel], requests: &[Option<Request>]) -> Vec<Option<Double>> {
     let mut streams = HashMap::new();
+    let mut addresses = HashMap::new();
     let mut formats = HashMap::new();
     let mut names = Names::default();
     let of_channel = |(index, (channel, request)): (usize, (&Channel, &Option<Request>))| {
-        let identity = match request {
+        let address = match request {
             Some(request) => request.identity(),
-            None => format!("{}\n{:?}", channel.address, channel.headers),
+            None => channel.address.clone(),
         };
-        let first = *streams.entry(identity).or_insert(index);
+        let fragment = channel
+            .address
+            .split_once('#')
+            .map(|(_, fragment)| fragment);
+        let whole = format!(
+            "{address}\n{fragment:?}\n{:?}\n{:?}",
+            channel.headers, channel.options
+        );
+        let same_address = *addresses.entry(address).or_insert(index);
+        let first = *streams.entry(whole).or_insert(index);
         if first != index {
             return Some(Double {
                 likeness: Likeness::SameStream,
                 of: first,
+            });
+        }
+        if same_address != index {
+            return Some(Double {
+                likeness: Likeness::OtherOptions,
+                of: same_address,
             });
         }
         let format = request.as_ref().and_then(|request| {
@@ -190,6 +208,39 @@ mod tests {
                 None,
                 None,
                 same(4)
+            ]
+        );
+    }
+
+    #[test]
+    fn options_and_fragments_make_another_channel() {
+        let list = "#EXTINF:-1,A\n#EXTVLCOPT:program=101\nhttp://h/1.ts\n\
+            #EXTINF:-1,B\n#EXTVLCOPT:program=102\nhttp://h/1.ts\n\
+            #EXTINF:-1,C\n#KODIPROP:inputstream.adaptive.license_key=k\nhttp://h/1.ts\n\
+            #EXTINF:-1,D\nhttp://h/1.ts#2\n\
+            #EXTINF:-1 catchup-source=\"x\",E\nhttp://h/1.ts\n\
+            #EXTINF:-1,F\n#EXTVLCOPT:program=102\nhttp://h/1.ts\n";
+        let channels = crate::playlist::Playlist::parse(list.into())
+            .unwrap()
+            .channels;
+        let requests: Vec<_> = channels
+            .iter()
+            .map(|channel| Request::new(channel).ok())
+            .collect();
+        let found: Vec<_> = find(&channels, &requests)
+            .iter()
+            .map(|double| double.map(|double| (double.likeness, double.of)))
+            .collect();
+        let other = Some((Likeness::OtherOptions, 0));
+        assert_eq!(
+            found,
+            [
+                None,
+                other,
+                other,
+                other,
+                other,
+                Some((Likeness::SameStream, 1))
             ]
         );
     }

@@ -45,6 +45,25 @@ impl Answer {
         matches!(self, Self::Gone(_) | Self::SegmentsGone(_) | Self::NoName)
     }
 
+    /// The server says that this channel is not there. Some say that of a stream
+    /// too many as well.
+    pub fn is_denial(self) -> bool {
+        matches!(self, Self::Gone(_) | Self::SegmentsGone(_))
+    }
+
+    /// Whether the server may count a connection for this answer.
+    pub fn takes_a_connection(self) -> bool {
+        !matches!(
+            self,
+            Self::Gone(_)
+                | Self::Refused(_)
+                | Self::Status(_)
+                | Self::Empty
+                | Self::NoName
+                | Self::NameLookup
+        )
+    }
+
     pub fn is_refusal(self) -> bool {
         matches!(self, Self::Refused(_))
     }

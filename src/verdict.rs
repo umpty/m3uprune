@@ -66,7 +66,7 @@ pub enum Reason {
     /// Said twice with this time in between.
     Twice(Answer, Duration),
     Once(Answer),
-    /// While nothing else of the provider worked.
+    /// Said twice, but something else may be the cause.
     Unproven(Answer),
     Missing(Missing),
 }
@@ -156,7 +156,7 @@ impl fmt::Display for Reason {
             Self::Once(answer) => write!(formatter, "{answer}, asked once"),
             Self::Unproven(answer) => write!(
                 formatter,
-                "{answer}, but nothing else of this provider worked then"
+                "{answer}, twice, without proof that the channel is the cause"
             ),
             Self::Missing(missing) => write!(formatter, "{missing}"),
         }
@@ -196,8 +196,14 @@ impl fmt::Display for Stop {
             Self::RetryAfter(time) => {
                 write!(formatter, "the provider asks to wait {}", in_words(*time))
             }
+            Self::LongHold => formatter.write_str(
+                "stopped, because a closed connection counts for more than five minutes",
+            ),
+            Self::Contradictions => {
+                formatter.write_str("stopped, because the provider gives another answer each time")
+            }
             Self::NothingWorks => {
-                formatter.write_str("stopped, because no channel of this account works")
+                formatter.write_str("stopped, because no channel of this provider works")
             }
             Self::Local => formatter.write_str("in your own network, see --allow-local"),
         }

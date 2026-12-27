@@ -22,7 +22,11 @@ use crate::report::{self, Finding};
 use crate::store::{Results, Store};
 use crate::verdict::{History, Kind, Missing, in_words};
 
-const SAVED_EVERY: Duration = Duration::from_secs(5);
+/// The results are written as a whole, so many of them are saved less often.
+const SAVED_AT_MOST_EVERY: Duration = Duration::from_secs(5);
+const RESULTS_SAVED_IN_A_SECOND: usize = 100;
+/// What a channel that works takes, with the pause after it.
+const TIME_FOR_A_CHANNEL: Duration = Duration::from_millis(1500);
 const FULL_ACCOUNT_REST: Duration = Duration::from_secs(15);
 
 pub(super) fn run(options: &Check, console: &mut Console) -> Result<ExitCode, Failure> {
@@ -52,8 +56,9 @@ pub(super) fn run(options: &Check, console: &mut Console) -> Result<ExitCode, Fa
     });
     console.clear();
     log.results.finished = is_finished.then(now);
-    log.save().map_err(|error| cannot_keep(&error))?;
+    let saved = log.save();
     if !is_finished {
+        saved.map_err(|error| cannot_keep(&error))?;
         let asked = log
             .histories
             .iter()
@@ -77,6 +82,7 @@ pub(super) fn run(options: &Check, console: &mut Console) -> Result<ExitCode, Fa
         report::text(&mut out, &console.mask, &findings)?;
     }
     out.flush()?;
+    saved.map_err(|error| cannot_keep(&error))?;
     let is_stopped = log
         .missing
         .values()
@@ -123,6 +129,8 @@ struct Log<'a> {
     progress: Progress,
     again_after: Duration,
     saved: Instant,
+    is_changed: bool,
+    has_complained: bool,
 }
 
 impl<'a> Log<'a> {
@@ -158,6 +166,8 @@ impl<'a> Log<'a> {
             progress: Progress::new(new),
             again_after: options.again_after,
             saved: Instant::now(),
+            is_changed: false,
+            has_complained: false,
         }
     }
 
@@ -183,11 +193,12 @@ impl<'a> Log<'a> {
                 self.missing
                     .extend(subjects.into_iter().map(|subject| (subject, why)));
             }
-            Event::Account { .. } | Event::Again(_) => {}
+            Event::Account { .. } | Event::Again(_) | Event::Start { .. } => {}
         }
     }
 
     fn keep(&mut self, subject: usize) {
+        self.is_changed = true;
         self.results
             .set(&self.identities[subject], self.histories[subject]);
     }
@@ -197,11 +208,19 @@ impl<'a> Log<'a> {
     }
 
     fn save_sometimes(&mut self, console: &mut Console) {
-        if self.saved.elapsed() < SAVED_EVERY {
+        let size =
+            u64::try_from(self.results.len() / RESULTS_SAVED_IN_A_SECOND).unwrap_or(u64::MAX);
+        let is_due = self.saved.elapsed() >= SAVED_AT_MOST_EVERY.max(Duration::from_secs(size));
+        if !is_due || !self.is_changed {
             return;
         }
-        if let Err(error) = self.save() {
-            console.complain(&format!("cannot keep the results: {error}"));
+        self.is_changed = false;
+        if let Err(error) = self.save()
+            && !std::mem::replace(&mut self.has_complained, true)
+        {
+            console.complain(&format!(
+                "cannot keep the results, the check goes on: {error}"
+            ));
         }
         self.saved = Instant::now();
     }
@@ -264,9 +283,9 @@ fn prepare(options: &Check, store: &Store, name: &str) -> Result<Results, Failur
     let Some(mut results) = known else {
         return Err(failed("there is no check of this list to go on with"));
     };
-    if is_old(results.started) {
+    if is_old(results.last_answer()) {
         return Err(failed(
-            "the last check of this list started more than a day ago. Start again without --resume",
+            "the last answer of that check is more than a day old. Start again without --resume",
         ));
     }
     results.again_after = options.again_after;
@@ -369,6 +388,14 @@ fn tell(console: &mut Console, event: &Event, lines: &[String], again_after: Dur
         } => {
             let first = subjects.first().map_or("", |subject| &lines[*subject]);
             console.complain(&format!("the provider of {first}: {why}"));
+        }
+        Event::Start { channels, longest } => {
+            let time = TIME_FOR_A_CHANNEL * u32::try_from(*longest).unwrap_or(u32::MAX);
+            console.note(&format!(
+                "{} to ask for, at least {}. One that does not work takes longer",
+                count(*channels, "channel"),
+                in_words(time)
+            ));
         }
         Event::Again(waiting) => {
             console.note(&format!(

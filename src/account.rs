@@ -4,6 +4,7 @@ use std::io::Read;
 
 use serde_json::Value;
 
+use crate::lane::Patience;
 use crate::network::Network;
 use crate::request::Request;
 
@@ -49,6 +50,14 @@ impl Account {
         }
     }
 
+    /// The connections that the account allows, when it says so.
+    pub fn allowed(self) -> Option<usize> {
+        match self {
+            Self::Open { most, .. } if most > 0 => usize::try_from(most).ok(),
+            _ => None,
+        }
+    }
+
     pub fn is_full(self) -> bool {
         matches!(self, Self::Open { most, in_use } if most > 0 && in_use >= most)
     }
@@ -64,7 +73,9 @@ pub fn read(network: &Network, request: &Request) -> Option<Account> {
     url.query_pairs_mut()
         .append_pair("username", &login.user)
         .append_pair("password", &login.password);
-    let reply = network.open(&url, &request.headers, &request.url).ok()?;
+    let reply = network
+        .open(&url, &request.headers, &request.url, Patience::Full)
+        .ok()?;
     if reply.status != 200 {
         return None;
     }

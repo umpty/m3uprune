@@ -120,6 +120,7 @@ pub fn text(out: &mut impl Write, mask: &Mask, findings: &[Finding<'_>]) -> io::
 fn likeness(likeness: Likeness, line: usize) -> String {
     match likeness {
         Likeness::SameStream => format!("same stream as line {line}"),
+        Likeness::OtherOptions => format!("same address as line {line} with other options"),
         Likeness::OtherFormat => format!("same stream as line {line} in another format"),
         Likeness::SameChannel => format!("same channel as line {line}, by its name"),
     }
@@ -215,9 +216,11 @@ fn totals(out: &mut impl Write, findings: &[Finding<'_>]) -> io::Result<()> {
         like(Likeness::OtherFormat),
         like(Likeness::SameChannel),
     );
-    let total = same + format + channel;
+    let options = like(Likeness::OtherOptions);
+    let total = same + options + format + channel;
     let kinds: Vec<String> = [
         (same, "same stream"),
+        (options, "same address with other options"),
         (format, "same stream in another format"),
         (channel, "same channel by its name"),
     ]

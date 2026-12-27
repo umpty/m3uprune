@@ -14,6 +14,8 @@ fn no_login_in_any_output_or_file() {
          #EXTINF:-1,Query MARKtoken\n{base}/x.ts?token=MARKtoken&password=MARKword\n\
          #EXTINF:-1,Before MARKbefore\nhttp://MARKbefore:MARKword@127.0.0.1:{0}/y.ts\n\
          #EXTINF:-1,Cookie MARKcookie\n{base}/z.ts|Cookie=MARKcookie\n\
+         #EXTINF:-1,Folder MARKfolder7\n{base}/MARKfolder7/other/index.m3u8\n\
+         #EXTINF:-1,Short MARKst12\n{base}/s.ts?st=MARKst12\n\
          #EXTINF:-1,Odd\nrtmp://h/a?user=MARKrtmp\n",
         provider.port
     );

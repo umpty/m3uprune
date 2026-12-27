@@ -15,11 +15,14 @@ use ureq::unversioned::transport::{DefaultConnector, NextTimeout};
 use url::Url;
 
 use crate::address::is_public;
+use crate::lane::Patience;
 
 const MOST_REDIRECTS: usize = 8;
 /// How old an answer of another server may be to show that the own connection
 /// works.
 const RECENT: Duration = Duration::from_secs(300);
+/// Enough for most channels that work.
+const SHORT_TIMEOUT: Duration = Duration::from_secs(5);
 const MOST_ADDRESSES: usize = 16;
 
 #[derive(Debug, Clone)]
@@ -64,30 +67,27 @@ impl Read for Reply {
 }
 
 pub struct Network {
-    agent: Agent,
+    patient: Agent,
+    impatient: Agent,
+    timeout: Duration,
     last_answer: Mutex<Option<Instant>>,
 }
 
 impl Network {
     pub fn new(settings: &Settings) -> Self {
-        let config = Config::builder()
-            .http_status_as_error(false)
-            .max_redirects(0)
-            .max_redirects_will_error(false)
-            .max_idle_connections(0)
-            .proxy(None)
-            .user_agent(&settings.user_agent)
-            .timeout_resolve(Some(settings.timeout))
-            .timeout_connect(Some(settings.timeout))
-            .timeout_recv_response(Some(settings.timeout))
-            .timeout_per_read(Some(settings.timeout))
-            .build();
-        let guard = Guard {
-            local: settings.local.iter().map(|host| plain_host(host)).collect(),
-        };
         Self {
-            agent: Agent::with_parts(config, DefaultConnector::default(), guard),
+            patient: agent(settings, settings.timeout),
+            impatient: agent(settings, settings.timeout.min(SHORT_TIMEOUT)),
+            timeout: settings.timeout,
             last_answer: Mutex::new(None),
+        }
+    }
+
+    /// The time that is waited for one answer.
+    pub fn timeout(&self, patience: Patience) -> Duration {
+        match patience {
+            Patience::Short => self.timeout.min(SHORT_TIMEOUT),
+            Patience::Full => self.timeout,
         }
     }
 
@@ -98,17 +98,18 @@ impl Network {
         url: &Url,
         headers: &[(String, String)],
         home: &Url,
+        patience: Patience,
     ) -> Result<Reply, Failure> {
         let mut url = url.clone();
         for hop in 0..=MOST_REDIRECTS {
-            let reply = self
-                .ask(&url, headers, home)
-                .map_err(|failure| match failure {
-                    Failure::Local { .. } => Failure::Local {
-                        is_redirect: hop > 0 || !is_same_server(&url, home),
-                    },
-                    failure => failure,
-                })?;
+            let reply =
+                self.ask(&url, headers, home, patience)
+                    .map_err(|failure| match failure {
+                        Failure::Local { .. } => Failure::Local {
+                            is_redirect: hop > 0 || !is_same_server(&url, home),
+                        },
+                        failure => failure,
+                    })?;
             let Answered::Elsewhere(target) = reply else {
                 let Answered::Here(reply) = reply else {
                     continue;
@@ -125,6 +126,7 @@ impl Network {
         url: &Url,
         headers: &[(String, String)],
         home: &Url,
+        patience: Patience,
     ) -> Result<Answered, Failure> {
         if !matches!(url.scheme(), "http" | "https") {
             return Err(Failure::Redirect);
@@ -134,7 +136,7 @@ impl Network {
             .replace('|', "%7C")
             .parse()
             .map_err(|_| Failure::Protocol)?;
-        let mut request = self.agent.get(uri);
+        let mut request = self.agent(patience).get(uri);
         for (name, value) in headers {
             let is_harmless =
                 matches!(name.to_ascii_lowercase().as_str(), "user-agent" | "referer");
@@ -190,6 +192,13 @@ impl Network {
         }
     }
 
+    fn agent(&self, patience: Patience) -> &Agent {
+        match patience {
+            Patience::Short => &self.impatient,
+            Patience::Full => &self.patient,
+        }
+    }
+
     fn others_answer(&self) -> bool {
         let last = *self
             .last_answer
@@ -197,6 +206,25 @@ impl Network {
             .unwrap_or_else(PoisonError::into_inner);
         last.is_some_and(|last| last.elapsed() < RECENT)
     }
+}
+
+fn agent(settings: &Settings, timeout: Duration) -> Agent {
+    let config = Config::builder()
+        .http_status_as_error(false)
+        .max_redirects(0)
+        .max_redirects_will_error(false)
+        .max_idle_connections(0)
+        .proxy(None)
+        .user_agent(&settings.user_agent)
+        .timeout_resolve(Some(timeout))
+        .timeout_connect(Some(timeout))
+        .timeout_recv_response(Some(timeout))
+        .timeout_per_read(Some(timeout))
+        .build();
+    let guard = Guard {
+        local: settings.local.iter().map(|host| plain_host(host)).collect(),
+    };
+    Agent::with_parts(config, DefaultConnector::default(), guard)
 }
 
 /// Tells a certificate that is not valid from a connection that broke, which

@@ -8,6 +8,7 @@ use url::Url;
 
 use crate::answer::Answer;
 use crate::hls::{self, List, Segments};
+use crate::lane::Patience;
 use crate::media::{Content, recognise};
 use crate::network::{Failure, Network, Reply};
 use crate::request::Request;
@@ -64,11 +65,12 @@ impl From<Failure> for Outcome {
     }
 }
 
-pub fn probe(network: &Network, request: &Request, timeout: Duration) -> Outcome {
+pub fn probe(network: &Network, request: &Request, patience: Patience) -> Outcome {
     let attempt = Attempt {
         network,
         request,
-        deadline: Instant::now() + timeout * ANSWERS_IN_AN_ATTEMPT,
+        patience,
+        deadline: Instant::now() + network.timeout(patience) * ANSWERS_IN_AN_ATTEMPT,
     };
     attempt.watch().unwrap_or_else(|outcome| outcome)
 }
@@ -76,6 +78,7 @@ pub fn probe(network: &Network, request: &Request, timeout: Duration) -> Outcome
 struct Attempt<'a> {
     network: &'a Network,
     request: &'a Request,
+    patience: Patience,
     deadline: Instant,
 }
 
@@ -136,9 +139,9 @@ impl Attempt<'_> {
         if Instant::now() >= self.deadline {
             return Err(Answer::Timeout.into());
         }
-        let reply = self
-            .network
-            .open(url, &self.request.headers, &self.request.url)?;
+        let reply =
+            self.network
+                .open(url, &self.request.headers, &self.request.url, self.patience)?;
         let answer = match reply.status {
             200..=299 => return Ok(reply),
             401 | 403 | 451 => Answer::Refused(reply.status),

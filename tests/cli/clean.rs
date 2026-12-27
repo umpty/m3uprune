@@ -175,12 +175,18 @@ fn needs_a_finished_and_recent_check() {
 
 #[test]
 fn never_leaves_an_empty_list() {
-    let provider = Provider::with(&[]);
-    let place = Place::with(&[("A", provider.address("/a"))]);
-    assert_eq!(place.check(&[]).code, Some(1));
+    let (place, provider, _) = checked();
+    place.write(
+        "list.m3u",
+        format!("#EXTINF:-1,Dead\n{}\n", provider.address("/dead")),
+    );
     let ran = place.run(&["clean", "list.m3u", "-o", "new.m3u"]);
     assert_eq!((ran.code, place.path("new.m3u").exists()), (Some(3), false));
-    assert!(ran.err.contains("every channel would be removed"));
+    assert!(
+        ran.err.contains("every channel would be removed"),
+        "{}",
+        ran.err
+    );
 }
 
 #[test]
@@ -198,4 +204,28 @@ fn channels_that_are_new_since_the_check_stay() {
         ran.err
     );
     assert!(place.read("new.m3u").contains("/new\n"));
+}
+
+#[test]
+fn channels_with_other_options_stay() {
+    let provider = Provider::with(&[("/mux", Reply::Live)]);
+    let place = Place::new();
+    let address = provider.address("/mux");
+    let list = format!(
+        "#EXTENC:utf-8\n#EXTINF:-1,One\n#EXTVLCOPT:program=101\n{address}\n#EXTINF:-1,Two\n#EXTVLCOPT:program=102\n{address}\n"
+    );
+    place.write("list.m3u", &list);
+    let ran = place.check(&[]);
+    assert_eq!((ran.code, provider.count("/mux")), (Some(0), 1));
+    assert!(
+        ran.out
+            .contains("same address as line 4 with other options"),
+        "{}",
+        ran.out
+    );
+    assert_eq!(
+        place.run(&["clean", "list.m3u", "-o", "new.m3u"]).code,
+        Some(0)
+    );
+    assert_eq!(place.read("new.m3u"), list);
 }

@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use crate::common::Place;
-use crate::provider::{Provider, Reply, Rules, packets, table};
+use crate::provider::{Provider, Reply, Rules, packets};
 
 fn account(user: &str) -> Reply {
     Reply::Body(
@@ -57,12 +57,18 @@ fn no_refusal_makes_a_working_channel_dead() {
                 let (code, verdicts) =
                     Place::with(&channels(&provider, 6)).verdicts(&["--again-after", "4s"]);
                 let kinds: Vec<&str> = verdicts.iter().map(|(kind, _)| kind.as_str()).collect();
+                // Where 404 also means too many, it proves nothing.
+                let third = if name == "404" { "unsure" } else { "dead" };
                 assert_eq!(
                     kinds,
-                    ["works", "works", "dead", "works", "works", "works"],
+                    ["works", "works", third, "works", "works", "works"],
                     "{name}: {verdicts:?}"
                 );
-                assert_eq!((code, provider.most_at_once()), (Some(1), 1), "{name}");
+                assert_eq!(
+                    (code, provider.most_at_once()),
+                    (Some(if name == "404" { 3 } else { 1 }), 1),
+                    "{name}"
+                );
             });
         }
     });
@@ -172,18 +178,62 @@ fn a_channel_that_comes_back_is_not_dead() {
 }
 
 #[test]
-fn an_account_of_which_nothing_works_has_no_dead_channels() {
-    let provider = Provider::start(Rules {
-        routes: table(&[]),
+fn a_provider_of_which_nothing_works_has_no_dead_channels() {
+    let healthy = Provider::with(&[("/a", Reply::Live)]);
+    let down = Provider::with(&[]);
+    let place = Place::with(&[
+        ("A", healthy.address("/a")),
+        ("B", down.address("/ch0/mono.ts?token=abc")),
+        ("C", down.address("/ch1/mono.ts?token=abc")),
+    ]);
+    let (code, verdicts) = place.verdicts(&[]);
+    assert_eq!(code, Some(3));
+    let reason = "404, twice, without proof that the channel is the cause";
+    assert_eq!(verdicts[1], ("unsure".into(), reason.into()));
+    let ran = place.run(&["clean", "list.m3u", "-o", "new.m3u"]);
+    assert_eq!(
+        (ran.code, place.read("new.m3u")),
+        (Some(0), place.read("list.m3u"))
+    );
+}
+
+#[test]
+fn a_server_is_not_proved_by_another_one_with_the_same_login() {
+    let healthy = Provider::start(Rules {
+        routes: live(2).into_iter().collect(),
         ..Rules::default()
     });
-    let (code, verdicts) = Place::with(&channels(&provider, 2)).verdicts(&[]);
-    assert_eq!(code, Some(3));
-    assert_eq!(
-        verdicts[0],
-        (
-            "unsure".into(),
-            "404, but nothing else of this provider worked then".into()
-        )
+    let down = Provider::with(&[]);
+    let place = Place::with(&[
+        ("A", healthy.address("/live/user/pass/1.ts")),
+        ("B", healthy.address("/live/user/pass/9.ts")),
+        ("C", down.address("/live/user/pass/1.ts")),
+    ]);
+    let (_, verdicts) = place.verdicts(&[]);
+    let kinds: Vec<&str> = verdicts.iter().map(|(kind, _)| kind.as_str()).collect();
+    assert_eq!(kinds, ["works", "dead", "unsure"], "{verdicts:?}");
+}
+
+#[test]
+fn a_channel_that_says_nothing_costs_little_the_first_time() {
+    let provider = Provider::with(&[("/a", Reply::Live), ("/b", Reply::Silence)]);
+    let place = Place::with(&[("A", provider.address("/a")), ("B", provider.address("/b"))]);
+    let arguments = [
+        "check",
+        "list.m3u",
+        "--allow-local",
+        "127.0.0.1",
+        "--again-after",
+        "1s",
+        "--timeout",
+        "9",
+    ];
+    let start = std::time::Instant::now();
+    let ran = place.run(&arguments);
+    assert!(
+        ran.out.contains("no answer in time") && start.elapsed() >= Duration::from_secs(14),
+        "{}",
+        ran.out
     );
+    assert_eq!(provider.count("/b"), 2);
 }

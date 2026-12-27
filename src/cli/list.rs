@@ -62,7 +62,7 @@ pub(super) fn read_list(path: &Path, console: &mut Console) -> Result<List, Fail
         Store::name(path.as_os_str().as_encoded_bytes())
     };
     let playlist = Playlist::parse(bytes).map_err(|error| failed(format!("{shown} {error}")))?;
-    console.mask = Mask::new(playlist.channels.iter().flat_map(secrets));
+    console.mask = Mask::new(secrets(&playlist.channels));
     let requests: Vec<_> = playlist.channels.iter().map(Request::new).collect();
     let known: Vec<Option<Request>> = requests
         .iter()

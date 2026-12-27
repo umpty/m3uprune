@@ -56,6 +56,27 @@ impl Results {
         self.answers.get(&self.key(identity)).copied()
     }
 
+    /// When the last answer came, or else when the check started.
+    pub fn last_answer(&self) -> u64 {
+        let attempts = self
+            .answers
+            .values()
+            .flat_map(|history| [history.first, history.second]);
+        attempts
+            .flatten()
+            .map(|attempt| attempt.at)
+            .max()
+            .unwrap_or(self.started)
+    }
+
+    pub fn len(&self) -> usize {
+        self.answers.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.answers.is_empty()
+    }
+
     pub fn set(&mut self, identity: &str, history: History) {
         self.answers.insert(self.key(identity), history);
     }
