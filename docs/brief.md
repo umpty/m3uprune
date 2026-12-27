@@ -78,16 +78,18 @@ One command installs and updates it on Linux, macOS and Windows, with the umpty 
 
 ## Choices
 
-- **A no counts only with proof.** It has to be clear: 404 or 410. It has to come twice, ten minutes apart. And a limit cannot be the cause of the second one:
+- **A no counts only with proof.** It has to be clear: the address in the list itself says 404 or 410. Behind a redirect or a list, a player may know a way that is not known here, so a 404 there is unsure. It has to come twice, ten minutes apart. And a limit cannot be the cause of the second one:
   1. The same server first gives one stream more in a row than the account allows at the same time, or six when the account does not tell. So at that pace a closed connection is always free again.
   2. Each question then comes later after a stream than those streams did, and at least a minute.
   3. After at most twenty questions, a channel that worked still works at the first attempt.
-- **One contradiction is enough to believe nothing.** When a channel that worked is said to be gone, or half of those that were gone come back, no channel of that provider is dead. Without a channel that works at the same server there is no proof either. What remains is a server that says 404 to everything twice, the second time wholly between the last stream and the proof after it.
+- **One contradiction is enough to believe nothing.** When a channel that worked is said to be gone, or half of those that were gone come back, no channel of that provider is dead. From then on no time is spent on proof: the pause is looked for once, to find the channels that work, and the rest is asked for and called unsure. Without a channel that works at the same server there is no proof either. What remains is a server that says 404 to everything twice, the second time wholly between the last stream and the proof after it.
 - **A name that does not exist needs no channel that works**, because the answer comes from name servers, which know no limit. It counts only while other servers answer. Otherwise a cable that is out makes everything dead.
 - **Every check ends.** A provider gets at most ten questions for each channel and 200 more, whatever it answers. The pause grows to five minutes at most, and a provider that needs more is left alone.
 - **Silence is asked for in short.** The first time a channel gets five seconds to answer, and the second time all of `--timeout`. When twenty in a row stay silent then, the rest gets five seconds again. A channel that starts slowly is so found in the second round.
 - **The pause is learned.** It starts at one second, doubles when a refusal turns out to come from the limit, and halves after twenty channels in a row that work.
 - **The same film for two channels is a notice.** A film that says that there are too many connections looks like a channel. It shows when two channels with different names give the same bytes, end at the same address after a redirect, or give the same segment. A provider that starts every stream with the same announcement is then called unsure, which removes nothing.
+- **Doubles have the same address and the same options.** Every line and attribute counts, except the name, logo, number, group and guide, which only describe.
+- **Cookies live for one attempt**, and go back only to the server that set them.
 - **Doubles by name are shown and not removed.** Equal names are used for other countries and time shifts, so the guide or the group has to agree as well, and even then it is a guess.
 - **`clean` asks nobody.** It uses the last check, which may not be older than a day.
 - **The user agent is the name of this program.** Some providers only answer to a player they know: `--user-agent` is there for who wants that.
