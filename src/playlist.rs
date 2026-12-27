@@ -216,7 +216,7 @@ impl Reader {
         range: Range<usize>,
         line: &str,
     ) -> Result<Next, NotAList> {
-        if self.channels.is_empty() && !self.has_title && line.starts_with('<') {
+        if self.channels.is_empty() && !self.has_title && is_web_page(line) {
             return Err(NotAList::WebPage);
         }
         if !self.has_title && !line.contains("://") {
@@ -292,6 +292,13 @@ impl Reader {
             }
         }
     }
+}
+
+fn is_web_page(line: &str) -> bool {
+    let line = line.to_ascii_lowercase();
+    ["<!doctype", "<html", "<head", "<?xml"]
+        .iter()
+        .any(|start| line.starts_with(start))
 }
 
 fn is_about_the_list(key: &str) -> bool {
@@ -458,6 +465,13 @@ mod tests {
         let list = parse("#EXTINF:-1,Lost\n#EXTINF:-1,A\nhttp://h/1\nhttp://h/2\n");
         assert_eq!(list.channels.len(), 2);
         assert_eq!(list.without(&HashSet::from([0])), b"http://h/2\n");
+    }
+
+    #[test]
+    fn a_stray_line_does_not_make_a_web_page() {
+        let list = parse("http://h/1\n<b>note</b>\nhttp://h/2\n");
+        let kept = Playlist::parse(list.without(&HashSet::from([0]))).unwrap();
+        assert_eq!(kept.channels[0].address, "http://h/2");
     }
 
     #[test]
