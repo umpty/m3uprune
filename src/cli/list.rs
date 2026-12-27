@@ -13,7 +13,7 @@ use crate::playlist::Playlist;
 use crate::report::Finding;
 use crate::request::{Request, Skip, secrets};
 use crate::store::Store;
-use crate::text::Mask;
+use crate::text::{Mask, foreign};
 use crate::verdict::{History, Kind, Missing, Reason, Verdict};
 
 const LONGEST_LIST: u64 = 512 * 1024 * 1024;
@@ -34,7 +34,7 @@ pub(super) fn read_list(path: &Path, console: &mut Console) -> Result<List, Fail
     let shown = if is_stdin {
         "standard input".into()
     } else {
-        path.display().to_string()
+        foreign(&path.display().to_string())
     };
     let read = || -> io::Result<Vec<u8>> {
         let mut bytes = Vec::new();

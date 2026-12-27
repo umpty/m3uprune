@@ -13,6 +13,7 @@ use crate::doubles::Likeness;
 use crate::playlist::Playlist;
 use crate::report::{self, Finding};
 use crate::store::{Results, write_whole};
+use crate::text::foreign;
 use crate::verdict::Kind;
 
 pub(super) fn run(options: &Clean, console: &mut Console) -> Result<ExitCode, Failure> {
@@ -45,8 +46,12 @@ pub(super) fn run(options: &Clean, console: &mut Console) -> Result<ExitCode, Fa
     }
     match output {
         Output::File((path, permissions)) => {
-            write_whole(&path, &kept, permissions)
-                .map_err(|error| failed(format!("cannot write {}: {error}", path.display())))?;
+            write_whole(&path, &kept, permissions).map_err(|error| {
+                failed(format!(
+                    "cannot write {}: {error}",
+                    foreign(&path.display().to_string())
+                ))
+            })?;
             if !options.quiet {
                 print(&rows)?;
             }
@@ -170,7 +175,7 @@ fn target(
     input: &Path,
     force: bool,
 ) -> Result<(PathBuf, Option<fs::Permissions>), Failure> {
-    let shown = output.display();
+    let shown = foreign(&output.display().to_string());
     let data = match fs::metadata(output) {
         Err(error)
             if error.kind() == io::ErrorKind::NotFound && fs::symlink_metadata(output).is_err() =>

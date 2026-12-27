@@ -19,7 +19,7 @@ pub struct Segments {
 pub fn parse(text: &str) -> List {
     let mut variants = Vec::new();
     let mut segments = Segments::default();
-    let (mut is_variant, mut milliseconds) = (false, 0_u64);
+    let (mut is_variant, mut is_gap, mut milliseconds) = (false, false, 0_u64);
     for line in text.lines().map(str::trim).filter(|line| !line.is_empty()) {
         if line.starts_with("#EXT-X-STREAM-INF:") {
             is_variant = true;
@@ -29,7 +29,13 @@ pub fn parse(text: &str) -> List {
             segments.is_encrypted = !key.contains("METHOD=NONE");
         } else if line == "#EXT-X-ENDLIST" {
             segments.has_ended = true;
+        } else if line == "#EXT-X-GAP" {
+            is_gap = true;
         } else if !line.starts_with('#') {
+            // A player skips what the list itself says is missing.
+            if std::mem::take(&mut is_gap) {
+                continue;
+            }
             let addresses = if is_variant {
                 &mut variants
             } else {
@@ -69,6 +75,15 @@ mod tests {
             parse(text),
             List::Variants(vec!["low.m3u8".into(), "high.m3u8".into()])
         );
+    }
+
+    #[test]
+    fn skips_segments_that_are_said_to_be_missing() {
+        let text = "#EXTM3U\n#EXTINF:6,\na.ts\n#EXT-X-GAP\n#EXTINF:6,\nb.ts\n#EXTINF:6,\n#EXT-X-GAP\nc.ts\n";
+        let List::Segments(segments) = parse(text) else {
+            panic!("segments")
+        };
+        assert_eq!(segments.addresses, ["a.ts"]);
     }
 
     #[test]

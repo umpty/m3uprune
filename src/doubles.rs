@@ -219,7 +219,10 @@ mod tests {
             #EXTINF:-1,C\n#KODIPROP:inputstream.adaptive.license_key=k\nhttp://h/1.ts\n\
             #EXTINF:-1,D\nhttp://h/1.ts#2\n\
             #EXTINF:-1 catchup-source=\"x\",E\nhttp://h/1.ts\n\
-            #EXTINF:-1,F\n#EXTVLCOPT:program=102\nhttp://h/1.ts\n";
+            #EXTINF:-1,F\n#EXTVLCOPT:program=102\nhttp://h/1.ts\n\
+            #EXTINF:-1 audio-track=\"nl\" tvg-logo=\"a\",G\nhttp://h/1.ts\n\
+            #EXTINF:-1 audio-track=\"en\",H\nhttp://h/1.ts\n\
+            #EXTINF:-1 tvg-logo=\"b\" tvg-id=\"g\" tvg-chno=\"7\" group-title=\"X\" AUDIO-TRACK=nl,I\nhttp://h/1.ts\n";
         let channels = crate::playlist::Playlist::parse(list.into())
             .unwrap()
             .channels;
@@ -240,7 +243,10 @@ mod tests {
                 other,
                 other,
                 other,
-                Some((Likeness::SameStream, 1))
+                Some((Likeness::SameStream, 1)),
+                other,
+                other,
+                Some((Likeness::SameStream, 6))
             ]
         );
     }

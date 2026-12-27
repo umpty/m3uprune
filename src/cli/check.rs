@@ -20,6 +20,7 @@ use crate::network::Settings;
 use crate::playlist::Playlist;
 use crate::report::{self, Finding};
 use crate::store::{Results, Store};
+use crate::text::foreign;
 use crate::verdict::{History, Kind, Missing, in_words};
 
 /// The results are written as a whole, so many of them are saved less often.
@@ -91,7 +92,9 @@ pub(super) fn run(options: &Check, console: &mut Console) -> Result<ExitCode, Fa
 }
 
 fn cannot_keep(error: &io::Error) -> Failure {
-    failed(format!("cannot keep the results: {error}"))
+    failed(format!(
+        "cannot keep the results: {error}. With --resume, what was not kept is asked for again"
+    ))
 }
 
 fn plan(options: &Check) -> Plan {
@@ -256,7 +259,10 @@ fn select(playlist: &Playlist, groups: &[String]) -> Result<Vec<usize>, Failure>
             .iter()
             .any(|channel| channel.groups.contains(group))
         {
-            return Err(failed(format!("no channel is in the group {group}")));
+            return Err(failed(format!(
+                "no channel is in the group {}",
+                foreign(group)
+            )));
         }
     }
     let is_selected = |index: &usize| {
@@ -335,7 +341,7 @@ fn subject_lines(list: &List, of_channel: &HashMap<usize, usize>, count: usize) 
     channels.sort_unstable_by(|one, other| other.cmp(one));
     for (channel, subject) in channels {
         let channel = &list.playlist.channels[*channel];
-        lines[*subject] = format!("line {} {}", channel.line, channel.name);
+        lines[*subject] = format!("line {} {}", channel.line, foreign(&channel.name));
     }
     lines
 }
@@ -375,13 +381,13 @@ fn tell(console: &mut Console, event: &Event, lines: &[String], again_after: Dur
             } else {
                 format!("{width} channels")
             };
-            console.note(&format!("{host} {allowed}: {used} at a time"));
+            console.note(&format!("{} {allowed}: {used} at a time", foreign(host)));
         }
         Event::Account {
             host,
             account: Account::Closed(why),
             ..
-        } => console.complain(&format!("{host}: {}", why.describe())),
+        } => console.complain(&format!("{}: {}", foreign(host), why.describe())),
         Event::Missing {
             subjects,
             why: why @ (Missing::Stopped(_) | Missing::InUse { .. }),

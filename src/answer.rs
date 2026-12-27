@@ -9,9 +9,11 @@ use serde::{Deserialize, Serialize};
 pub enum Answer {
     /// Sound or pictures arrived.
     Works,
-    /// 404 or 410.
+    /// Its own address says 404 or 410.
     Gone(u16),
-    /// The list of segments answers, and each segment is gone.
+    /// Its address redirects to one that is 404 or 410.
+    TargetGone(u16),
+    /// The list answers, and what it lists is gone.
     SegmentsGone(u16),
     NoName,
     /// 401, 403 or 451.
@@ -40,15 +42,19 @@ pub enum Answer {
 }
 
 impl Answer {
-    /// A clear no: what was asked for is not there.
+    /// A clear no to the address in the list. Behind it a player may still find
+    /// a way that is not known here.
     pub fn is_gone(self) -> bool {
-        matches!(self, Self::Gone(_) | Self::SegmentsGone(_) | Self::NoName)
+        matches!(self, Self::Gone(_) | Self::NoName)
     }
 
     /// The server says that this channel is not there. Some say that of a stream
     /// too many as well.
     pub fn is_denial(self) -> bool {
-        matches!(self, Self::Gone(_) | Self::SegmentsGone(_))
+        matches!(
+            self,
+            Self::Gone(_) | Self::TargetGone(_) | Self::SegmentsGone(_)
+        )
     }
 
     /// Whether the server may count a connection for this answer.
@@ -75,6 +81,7 @@ impl Answer {
             self,
             Self::Works | Self::DashList | Self::LocalRedirect | Self::Local | Self::BadRedirect
         ) && !self.is_gone()
+            && !self.is_denial()
     }
 }
 
@@ -83,6 +90,7 @@ impl fmt::Display for Answer {
         match self {
             Self::Works => formatter.write_str("works"),
             Self::Gone(status) => write!(formatter, "{status}"),
+            Self::TargetGone(status) => write!(formatter, "leads to an address that is {status}"),
             Self::SegmentsGone(status) => {
                 write!(formatter, "its list answers, its segments are {status}")
             }

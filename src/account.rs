@@ -5,7 +5,7 @@ use std::io::Read;
 use serde_json::Value;
 
 use crate::lane::Patience;
-use crate::network::Network;
+use crate::network::{Cookies, Network};
 use crate::request::Request;
 
 const LONGEST_ANSWER: u64 = 1024 * 1024;
@@ -74,7 +74,13 @@ pub fn read(network: &Network, request: &Request) -> Option<Account> {
         .append_pair("username", &login.user)
         .append_pair("password", &login.password);
     let reply = network
-        .open(&url, &request.headers, &request.url, Patience::Full)
+        .open(
+            &url,
+            &request.headers,
+            &request.url,
+            Patience::Full,
+            &mut Cookies::default(),
+        )
         .ok()?;
     if reply.status != 200 {
         return None;

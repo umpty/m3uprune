@@ -241,20 +241,21 @@ impl Reader {
     fn title(&mut self, value: &str) {
         let (attributes, name) = split_title(value);
         name.trim().clone_into(&mut self.next.name);
+        let mut options = Vec::new();
         for (key, value) in Attributes(attributes) {
             match key.to_ascii_lowercase().as_str() {
                 "group-title" => self.next.groups = split_groups(value),
                 "tvg-id" => value.trim().clone_into(&mut self.next.guide_id),
                 "tvg-shift" => value.trim().clone_into(&mut self.next.shift),
-                key if key.starts_with("catchup") || key.starts_with("timeshift") => {
-                    self.next.options.push(format!("{key}={value}"));
-                }
                 "tvg-name" if self.next.name.is_empty() => {
                     value.trim().clone_into(&mut self.next.name);
                 }
-                _ => {}
+                key if only_describes(key) => {}
+                key => options.push(format!("{key}={value}")),
             }
         }
+        options.sort();
+        self.next.options.extend(options);
     }
 
     fn option(&mut self, value: &str) {
@@ -292,6 +293,21 @@ impl Reader {
             }
         }
     }
+}
+
+/// Whether an attribute says nothing about what is played: a name, a logo, a
+/// group, a place in the list or in the guide.
+fn only_describes(key: &str) -> bool {
+    matches!(
+        key,
+        "tvg-name"
+            | "tvg-logo"
+            | "tvg-logo-small"
+            | "logo"
+            | "tvg-chno"
+            | "channel-number"
+            | "tvg-group"
+    )
 }
 
 fn is_web_page(line: &str) -> bool {

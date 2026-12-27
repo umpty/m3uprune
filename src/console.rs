@@ -38,20 +38,20 @@ impl Console {
 
     /// Something that went wrong, or that was not done.
     pub fn complain(&mut self, message: &impl Display) {
-        let message = self.mask.show(&message.to_string());
+        let message = self.mask.message(&message.to_string());
         self.write(&format!("m3uprune: {message}\n"));
     }
 
     pub fn note(&mut self, message: &impl Display) {
         if self.loudness != Loudness::Quiet {
-            let message = self.mask.show(&message.to_string());
+            let message = self.mask.message(&message.to_string());
             self.write(&format!("{message}\n"));
         }
     }
 
     pub fn detail(&mut self, message: &impl Display) {
         if self.loudness == Loudness::Verbose {
-            let message = self.mask.show(&message.to_string());
+            let message = self.mask.message(&message.to_string());
             let seconds = self.started.elapsed().as_secs_f32();
             self.write(&format!("{seconds:8.1} s  {message}\n"));
         }
@@ -63,7 +63,7 @@ impl Console {
         if !self.is_terminal || self.loudness == Loudness::Quiet || !is_due {
             return;
         }
-        let message = self.mask.show(&message());
+        let message = self.mask.message(&message());
         self.write(&message);
         self.has_progress = true;
         self.drawn = Some(Instant::now());

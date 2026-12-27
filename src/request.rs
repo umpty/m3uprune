@@ -1,6 +1,6 @@
 //! What to ask a server for one channel, and the login that is in it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
@@ -210,9 +210,11 @@ fn login_in_query(url: &Url) -> Option<(Login, String)> {
 /// each spelling that it has there.
 ///
 /// Where nothing says what is a login, a part of an address counts as one when it
-/// looks made up, or when many channels of a server have it in common.
+/// looks made up, or when many channels of a server have it in common. A word that
+/// the list uses for its channels, such as `sport`, is none of these.
 pub fn secrets(channels: &[Channel]) -> Vec<String> {
     const MANY: usize = 3;
+    let words = words(channels);
     let mut found = Vec::new();
     let mut add = |text: &str| {
         found.push(text.to_owned());
@@ -244,14 +246,20 @@ pub fn secrets(channels: &[Channel]) -> Vec<String> {
             add(file.split('.').next().unwrap_or_default());
         }
         if login_in_path(&url).is_some() {
-            folders.iter().rev().take(2).for_each(|folder| add(folder));
+            // Without `/live/` in front, it may as well be a path of words.
+            let is_plain_path = folders.len() == 2;
+            for folder in folders.iter().rev().take(2) {
+                if !(is_plain_path && words.contains(&folder.to_lowercase())) {
+                    add(folder);
+                }
+            }
         }
         let server = url.host_str().unwrap_or_default().to_owned();
         *servers.entry(server.clone()).or_default() += 1;
         for (place, folder) in folders
             .iter()
             .enumerate()
-            .filter(|(_, folder)| !is_plain(folder))
+            .filter(|(_, folder)| !is_plain(folder) && !words.contains(&folder.to_lowercase()))
         {
             if is_made_up(folder) {
                 add(folder);
@@ -266,6 +274,36 @@ pub fn secrets(channels: &[Channel]) -> Vec<String> {
             add(&folder);
         }
     }
+    found
+}
+
+/// The words that name channels: those in a group, and those in the names of
+/// several channels. One name alone may hold the login itself.
+fn words(channels: &[Channel]) -> HashSet<String> {
+    let split = |text: &str| -> HashSet<String> {
+        let words = text.split(|letter: char| !letter.is_alphanumeric());
+        words
+            .filter(|word| !word.is_empty())
+            .map(str::to_lowercase)
+            .collect()
+    };
+    let mut names: HashMap<String, usize> = HashMap::new();
+    let mut found = HashSet::new();
+    for channel in channels {
+        channel
+            .groups
+            .iter()
+            .for_each(|group| found.extend(split(group)));
+        for word in split(&channel.name) {
+            *names.entry(word).or_default() += 1;
+        }
+    }
+    found.extend(
+        names
+            .into_iter()
+            .filter(|(_, count)| *count > 1)
+            .map(|(word, _)| word),
+    );
     found
 }
 
@@ -423,6 +461,17 @@ mod tests {
             "http://h/ann/kestrel/3.m3u8",
         ]);
         assert!(has(&folders, "ann") && has(&folders, "kestrel"));
+        let mut sport: Vec<Channel> = (1..5)
+            .map(|n| channel(&format!("http://h/sport/nl/{n}/index.m3u8"), &[]))
+            .collect();
+        for (number, channel) in sport.iter_mut().enumerate() {
+            channel.name = format!("NL: Sport {number} nl");
+        }
+        assert!(!has(&secrets(&sport), "sport") && !has(&secrets(&sport), "nl"));
+        // In the name of one channel, a word may be the login.
+        sport.truncate(1);
+        sport[0].address = "http://h/live/sport/nl/1.ts".into();
+        assert!(has(&secrets(&sport), "sport") && has(&secrets(&sport), "nl"));
         let token = list(&["http://h/hls/live/news.m3u8?st=Ab3dEf9h&q=hd"]);
         assert!(
             has(&token, "Ab3dEf9h")

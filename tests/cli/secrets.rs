@@ -105,3 +105,20 @@ fn a_name_cannot_write_to_the_terminal() {
     }
     assert!(ran.out.contains("\\u{1b}[2J\\u{202e}Fake"));
 }
+
+#[test]
+fn a_login_does_not_change_the_words_of_the_program() {
+    let provider = Provider::with(&[("/live/a/check/1.ts", Reply::Live)]);
+    let place = Place::with(&[("a b", provider.address("/live/a/check/1.ts"))]);
+    let ran = place.run(&["clean", "list.m3u", "-o", "new.m3u"]);
+    assert_eq!(
+        ran.err,
+        "m3uprune: this list was not checked yet. Run m3uprune check first\n"
+    );
+    assert!(
+        place
+            .check(&["--verbose"])
+            .err
+            .contains("asked line 3 *** b: works")
+    );
+}

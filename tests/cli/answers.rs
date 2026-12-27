@@ -125,8 +125,8 @@ fn follows_a_list_to_a_segment() {
         ("/moved/index.m3u8", "works", ""),
         (
             "/gone/index.m3u8",
-            "dead",
-            "its list answers, its segments are 404, twice",
+            "unsure",
+            "its list answers, its segments are 404",
         ),
         ("/empty/index.m3u8", "unsure", "a list without segments"),
         (
@@ -293,4 +293,68 @@ fn checks_only_the_groups_asked_for() {
         (ran.code, ran.err.as_str()),
         (Some(3), "m3uprune: no channel is in the group Z\n")
     );
+}
+
+#[test]
+fn finds_the_way_of_a_player_through_a_list() {
+    let segment = || Box::new(Reply::Body(packets(1, 50)));
+    let gone = || Box::new(Reply::Status(404));
+    let five = "#EXTM3U\n".to_owned()
+        + &(1..=5)
+            .map(|n| format!("#EXT-X-STREAM-INF:BANDWIDTH={n}\n{n}.m3u8\n"))
+            .collect::<String>();
+    let gap = "#EXTM3U\n#EXTINF:6,\na.ts\n#EXTINF:6,\nb.ts\n#EXT-X-GAP\n#EXTINF:6,\nc.ts\n#EXT-X-GAP\n#EXTINF:6,\nd.ts\n";
+    let twenty = "#EXTM3U\n".to_owned()
+        + &(1..=20)
+            .map(|n| format!("#EXT-X-STREAM-INF:BANDWIDTH={n}\nno{n}.m3u8\n"))
+            .collect::<String>();
+    let provider = Provider::with(&[
+        ("/works", Reply::Live),
+        (
+            "/cookie/index.m3u8",
+            Reply::SettingCookie("way=in", MEDIA.into()),
+        ),
+        (
+            "/cookie/a.ts",
+            Reply::WithCookie("way=in", segment(), gone()),
+        ),
+        (
+            "/door",
+            Reply::Headers(302, "Location: /behind\r\nSet-Cookie: key=1"),
+        ),
+        (
+            "/behind",
+            Reply::WithCookie("key=1", Box::new(Reply::Live), gone()),
+        ),
+        ("/five/index.m3u8", text(&five)),
+        ("/five/5.m3u8", text(MEDIA)),
+        ("/five/a.ts", *segment()),
+        ("/gap/index.m3u8", text(gap)),
+        ("/gap/a.ts", *segment()),
+        ("/twenty/index.m3u8", text(&twenty)),
+        ("/elsewhere", Reply::Redirect("/nothing".into())),
+    ]);
+    let cases = [
+        ("/cookie/index.m3u8", "works", ""),
+        ("/door", "works", ""),
+        ("/five/index.m3u8", "works", ""),
+        ("/gap/index.m3u8", "works", ""),
+        (
+            "/twenty/index.m3u8",
+            "unsure",
+            "its list answers, its segments are 404",
+        ),
+        ("/elsewhere", "unsure", "leads to an address that is 404"),
+        ("/nothing", "dead", "404, twice"),
+    ];
+    std::thread::scope(|scope| {
+        for (path, kind, reason) in cases {
+            let provider = &provider;
+            scope.spawn(move || {
+                let (_, found, why) = verdict(provider, path);
+                assert_eq!(found, kind, "{path}: {why}");
+                assert!(why.starts_with(reason), "{path}: {why}");
+            });
+        }
+    });
 }

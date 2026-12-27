@@ -22,6 +22,16 @@ pub fn is_secret_key(key: &str) -> bool {
         .any(|known| known.eq_ignore_ascii_case(key))
 }
 
+/// Around text that comes from a list or a file, inside a message.
+const FOREIGN: (char, char) = ('\u{e000}', '\u{e001}');
+
+/// Marks text that is not our own, so that logins are looked for in it. In the
+/// words of this program they are not: somebody may be called `check`.
+pub fn foreign(text: &str) -> String {
+    let text = text.replace([FOREIGN.0, FOREIGN.1], "");
+    format!("{}{text}{}", FOREIGN.0, FOREIGN.1)
+}
+
 /// Knows every login in the playlist and removes it from whatever is shown.
 #[derive(Debug, Default)]
 pub struct Mask {
@@ -63,7 +73,21 @@ impl Mask {
         shown
     }
 
-    /// Text without logins, for a terminal.
+    /// A message of this program with foreign text in it, for a terminal.
+    pub fn message(&self, message: &str) -> String {
+        let mut shown = String::with_capacity(message.len());
+        let mut rest = message;
+        while let Some((own, marked)) = rest.split_once(FOREIGN.0) {
+            let (text, after) = marked.split_once(FOREIGN.1).unwrap_or((marked, ""));
+            shown.push_str(&escape(&hide_addresses(own)));
+            shown.push_str(&self.show(text));
+            rest = after;
+        }
+        shown.push_str(&escape(&hide_addresses(rest)));
+        shown
+    }
+
+    /// Foreign text without logins, for a terminal.
     pub fn show(&self, text: &str) -> String {
         escape(&self.hide(text))
     }
@@ -185,6 +209,19 @@ mod tests {
         );
         assert_eq!(mask.show("x_S3CRETmark_y"), "x_***_y");
         assert_eq!(mask.show("cable ab, tab"), "cable ***, tab");
+    }
+
+    #[test]
+    fn leaves_the_words_of_the_program_alone() {
+        let mask = Mask::new(["a", "check", "day"].map(String::from));
+        let message = format!(
+            "{} is more than a day old. Run check first",
+            foreign("a check\u{e001}\u{1b}")
+        );
+        assert_eq!(
+            mask.message(&message),
+            "*** ***\\u{1b} is more than a day old. Run check first"
+        );
     }
 
     #[test]
