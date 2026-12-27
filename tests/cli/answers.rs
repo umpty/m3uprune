@@ -299,15 +299,16 @@ fn checks_only_the_groups_asked_for() {
 fn finds_the_way_of_a_player_through_a_list() {
     let segment = || Box::new(Reply::Body(packets(1, 50)));
     let gone = || Box::new(Reply::Status(404));
-    let five = "#EXTM3U\n".to_owned()
-        + &(1..=5)
-            .map(|n| format!("#EXT-X-STREAM-INF:BANDWIDTH={n}\n{n}.m3u8\n"))
-            .collect::<String>();
+    let variants = |names: Vec<String>| {
+        let mut list = "#EXTM3U\n".to_owned();
+        for name in names {
+            list.extend(["#EXT-X-STREAM-INF:BANDWIDTH=1\n", &name, ".m3u8\n"]);
+        }
+        list
+    };
+    let five = variants((1..=5).map(|n| n.to_string()).collect());
+    let twenty = variants((1..=20).map(|n| format!("no{n}")).collect());
     let gap = "#EXTM3U\n#EXTINF:6,\na.ts\n#EXTINF:6,\nb.ts\n#EXT-X-GAP\n#EXTINF:6,\nc.ts\n#EXT-X-GAP\n#EXTINF:6,\nd.ts\n";
-    let twenty = "#EXTM3U\n".to_owned()
-        + &(1..=20)
-            .map(|n| format!("#EXT-X-STREAM-INF:BANDWIDTH={n}\nno{n}.m3u8\n"))
-            .collect::<String>();
     let provider = Provider::with(&[
         ("/works", Reply::Live),
         (
