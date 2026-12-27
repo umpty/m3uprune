@@ -41,7 +41,7 @@ not checked       0
 doubles           2   1 same stream, 1 same channel by its name
 ```
 
-Then write a new list without the dead channels and those with exactly the same address. Every other byte stays, and the old list is not touched:
+Then write a new list without the dead channels and those with the same address and the same options as an earlier one. Every other byte stays, and the old list is not touched:
 
 ```sh
 m3uprune clean --dry-run list.m3u
@@ -58,22 +58,46 @@ m3uprune check --resume list.m3u
 
 `m3uprune help check` and `m3uprune help clean` describe every option, the JSON output and the exit codes. `m3uprune completions <shell>` prints a completion script and `m3uprune man` the manual page.
 
-### Why it takes its time
+It was tested against made up providers that behave badly on purpose, and not yet against a real one. Look at `clean --dry-run` before you trust it.
 
-Most accounts allow one connection, and many providers count it for a while after it is closed. A tool that asks faster is refused, and calls channels dead that work. So this one watches one channel at a time for each provider, learns how long the pause has to be, and stops after ten bad answers in a row. Count on three to ten seconds for a channel, and on eleven minutes more when something does not work. Ctrl-C stops the check, and `--resume` goes on with it. When the account says that it allows more connections, it uses up to four and leaves one free for you.
+### How long it takes
 
-A channel is only called dead when the server says twice, ten minutes apart, that it does not exist, while other channels of the same provider work. Everything else is called refused or unsure, with the reason, and stays in the list.
+Most accounts allow one connection, and many providers count it for a while after it is closed. A tool that asks faster is refused, and calls channels dead that work. So this one watches one channel at a time for each provider, and learns how long the pause has to be. When the account says that it allows more connections, it uses up to four and leaves one free for you. Different providers are asked at the same time.
+
+| For one provider | Time |
+|---|---|
+| 120 channels that work, without delay at the server | 2 minutes, one second each |
+| 40 channels, of which 4 are gone, and a connection that counts for 2 seconds | 14 minutes |
+| The same, and a connection that counts for 10 seconds | 22 minutes |
+| 40 channels, of which 28 are gone, and a connection that counts for 75 seconds | an hour |
+| Each channel that does not answer, over both rounds | 17 seconds |
+
+Real servers take longer to start a stream. For 20,000 channels count on 6 hours at the very least, and on a day or more when many do not answer: use `--group` to check a part. As soon as one channel does not work, the check takes at least eleven minutes, because it is asked for again. The check starts with an estimate. Ctrl-C stops it, and `--resume` goes on with it until a day after the last answer.
 
 Nobody else can watch with the same account during a check when it allows one connection.
 
+### When a channel is called dead
+
+Only with proof: the server says twice, ten minutes apart, that it does not exist (404 or 410). Shortly before the second time, the same server gives several streams in a row, so that no limit is in the way. Right after it, a channel that works still works. A server name that does not exist needs no such proof, only other servers that answer.
+
+Everything else is refused or unsure, with the reason, and stays in the list. That means:
+
+- When nothing at a server works, none of its channels is dead.
+- When a provider once says 404 of a channel that works, as some do when there are too many connections, none of its channels is dead.
+- When half of the channels that were gone come back, none of the others is dead.
+- A channel that only exists at some hours and gives 404 outside them is dead by this rule. Check at an hour at which it should work.
+
+After ten bad answers in a row a provider is left alone. A 404 only counts as one once it is known to come from a limit, so a provider that uses it for that can see up to thirty refusals in a row.
+
 ### What it does with your login
 
-The addresses in a list hold your user name and password. They go to the server in the list and nowhere else. No address is ever shown, and a login is replaced by `***` wherever it turns up, also in the name of a channel. The results of a check are kept for a month, with hashes instead of addresses.
+The addresses in a list hold your user name and password. They go to the server in the list and nowhere else. No address is ever shown. A login is replaced by `***` when it is in the name of a channel, as far as an address shows what is a login: a user name and password in the usual places, a value with a name such as `token`, and any part that looks made up or that all channels of a server have in common. The results of a check are kept for a month, with hashes instead of addresses.
 
 ### What to know
 
 - It proves that sound or pictures arrive. It does not look at them: a black picture works.
 - `udp://`, `rtp://`, `rtsp://` and the like are not checked, and DASH is called unsure.
+- A film without a known ending in its address, such as `.mp4`, is called unsure when it is small, because notices of a provider look the same.
 - A server in your own network is only asked when `--allow-local` names it.
 - Some providers only answer to a player they know. Then many channels are refused, and `--user-agent` gives another name.
 

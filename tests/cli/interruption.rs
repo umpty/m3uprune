@@ -161,3 +161,54 @@ fn a_list_on_standard_input_can_be_cleaned_too() {
         ran.err
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn shows_the_results_when_they_cannot_be_kept() {
+    let provider = Provider::with(&[("/a", Reply::Live), ("/b", Reply::Silence)]);
+    let place = Place::with(&[("A", provider.address("/a")), ("B", provider.address("/b"))]);
+    let arguments = [
+        "check",
+        "list.m3u",
+        "--allow-local",
+        "127.0.0.1",
+        "--again-after",
+        "1s",
+        "--timeout",
+        "2",
+    ];
+    let child = place
+        .command(&arguments)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    wait_for("a request", || provider.count("/b") > 0);
+    let directory = place.state().parent().unwrap().to_owned();
+    std::fs::remove_dir_all(&directory).unwrap();
+    std::fs::write(&directory, "in the way").unwrap();
+    let ran = Ran::from(child.wait_with_output().unwrap());
+    assert_eq!(ran.code, Some(3));
+    assert!(ran.out.contains("works             1"), "{}", ran.out);
+    assert!(ran.err.contains("cannot keep the results"), "{}", ran.err);
+}
+
+#[test]
+fn goes_on_for_a_day_after_the_last_answer() {
+    let provider = Provider::with(&[("/a", Reply::Live)]);
+    let place = Place::with(&[("A", provider.address("/a"))]);
+    assert_eq!(place.check(&[]).code, Some(0));
+    let change = |key: &str| {
+        let state = std::fs::read_to_string(place.state()).unwrap();
+        let (before, after) = state.split_once(&format!("\"{key}\":")).unwrap();
+        let after = &after[after.find([',', '}']).unwrap()..];
+        std::fs::write(place.state(), format!("{before}\"{key}\":1000{after}")).unwrap();
+    };
+    change("started");
+    assert_eq!(place.check(&["--resume"]).code, Some(0));
+    assert_eq!(provider.requests().len(), 1);
+    change("at");
+    let ran = place.check(&["--resume"]);
+    assert_eq!(ran.code, Some(3));
+    assert!(ran.err.contains("more than a day old"), "{}", ran.err);
+}

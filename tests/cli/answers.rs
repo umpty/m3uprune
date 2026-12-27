@@ -10,9 +10,14 @@ fn text(text: &str) -> Reply {
     Reply::Body(text.as_bytes().to_vec())
 }
 
+/// Next to a channel that works, since nothing is dead without one.
 fn verdict(provider: &Provider, path: &str) -> (Option<i32>, String, String) {
-    let (code, mut verdicts) = Place::with(&[("One", provider.address(path))]).verdicts(&[]);
-    let (kind, reason) = verdicts.pop().expect("one channel");
+    let list = [
+        ("Works", provider.address("/works")),
+        ("One", provider.address(path)),
+    ];
+    let (code, mut verdicts) = Place::with(&list).verdicts(&[]);
+    let (kind, reason) = verdicts.pop().expect("two channels");
     (code, kind, reason)
 }
 
@@ -20,6 +25,7 @@ fn verdict(provider: &Provider, path: &str) -> (Option<i32>, String, String) {
 fn names_every_answer() {
     let film = Reply::Body(packets(7, 50));
     let provider = Provider::with(&[
+        ("/works", Reply::Live),
         ("/live.ts", Reply::Live),
         ("/hop", Reply::Redirect("/hop2".into())),
         ("/hop2", Reply::Redirect("live.ts".into())),
@@ -88,6 +94,7 @@ fn names_every_answer() {
 fn follows_a_list_to_a_segment() {
     let segment = Reply::Body(packets(1, 50));
     let provider = Provider::with(&[
+        ("/works", Reply::Live),
         ("/good/index.m3u8", text(MASTER)),
         ("/good/low.m3u8", text(MEDIA)),
         ("/good/a.ts", segment.clone()),
@@ -156,6 +163,7 @@ fn says_what_it_does_not_check() {
 fn never_follows_into_the_network_at_home() {
     let home = Provider::with(&[("/router", Reply::Live)]);
     let provider = Provider::with(&[
+        ("/works", Reply::Live),
         (
             "/hop",
             Reply::Redirect(format!("http://localhost:{}/router", home.port)),

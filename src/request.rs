@@ -1,5 +1,7 @@
 //! What to ask a server for one channel, and the login that is in it.
 
+use std::collections::HashMap;
+
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
 use url::Url;
@@ -113,10 +115,12 @@ impl Request {
             .path()
             .rsplit_once('.')
             .map(|(_, extension)| extension.to_ascii_lowercase());
-        parts
-            .next()
-            .is_some_and(|first| matches!(first, "movie" | "series"))
-            || extension.is_some_and(|extension| FILMS.contains(&extension.as_str()))
+        parts.next().is_some_and(|first| {
+            matches!(
+                first,
+                "movie" | "movies" | "series" | "vod" | "film" | "films"
+            )
+        }) || extension.is_some_and(|extension| FILMS.contains(&extension.as_str()))
     }
 
     /// The same for two channels that ask for exactly the same thing.
@@ -167,7 +171,6 @@ fn login_in_path(url: &Url) -> Option<(Login, String)> {
         _ => return None,
     };
     let (number, extension) = file.split_once('.').unwrap_or((file, ""));
-    let is_plain = |part: &str| PLAIN_WORDS.contains(&part.to_ascii_lowercase().as_str());
     let is_number = !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit());
     if !is_number || extension.contains('.') || (is_plain(user) && is_plain(password)) {
         return None;
@@ -203,39 +206,79 @@ fn login_in_query(url: &Url) -> Option<(Login, String)> {
     Some((login, format!("{}?{}", url.path(), rest.join("&"))))
 }
 
-/// Everything in the address and the headers of a channel that must not be
-/// shown, in each spelling that it has there.
-pub fn secrets(channel: &Channel) -> Vec<String> {
+/// Everything in the addresses and headers of a list that must not be shown, in
+/// each spelling that it has there.
+///
+/// Where nothing says what is a login, a part of an address counts as one when it
+/// looks made up, or when many channels of a server have it in common.
+pub fn secrets(channels: &[Channel]) -> Vec<String> {
+    const MANY: usize = 3;
     let mut found = Vec::new();
     let mut add = |text: &str| {
         found.push(text.to_owned());
         found.push(percent_decode(text));
     };
-    for (name, value) in &channel.headers {
-        if matches!(
-            name.to_ascii_lowercase().as_str(),
-            "cookie" | "authorization"
-        ) {
-            add(value);
-        }
-    }
-    if let Ok(url) = Url::parse(&channel.address) {
-        add(url.username());
-        add(url.password().unwrap_or_default());
-        for pair in url.query().unwrap_or_default().split('&') {
-            if let Some((key, value)) = pair.split_once('=')
-                && is_secret_key(key)
-            {
+    let mut common: HashMap<(String, usize, String), usize> = HashMap::new();
+    let mut servers: HashMap<String, usize> = HashMap::new();
+    for channel in channels {
+        for (name, value) in &channel.headers {
+            let name = name.to_ascii_lowercase();
+            if matches!(name.as_str(), "cookie" | "authorization") || name.starts_with("x-") {
                 add(value);
             }
         }
-        if let Some((login, _)) = login_in_path(&url) {
-            add(&login.user);
-            add(&login.password);
-            url.path().split('/').rev().skip(1).take(2).for_each(add);
+        let Ok(url) = Url::parse(channel.address.trim_start_matches('@')) else {
+            continue;
+        };
+        add(url.username());
+        add(url.password().unwrap_or_default());
+        for pair in url.query().unwrap_or_default().split('&') {
+            let (key, value) = pair.split_once('=').unwrap_or(("", pair));
+            if is_secret_key(key) || is_made_up(value) {
+                add(value);
+            }
+        }
+        let folders: Vec<&str> = url.path().split('/').skip(1).collect();
+        let (file, folders) = folders.split_last().unwrap_or((&"", &[]));
+        if is_made_up(file.split('.').next().unwrap_or_default()) {
+            add(file.split('.').next().unwrap_or_default());
+        }
+        if login_in_path(&url).is_some() {
+            folders.iter().rev().take(2).for_each(|folder| add(folder));
+        }
+        let server = url.host_str().unwrap_or_default().to_owned();
+        *servers.entry(server.clone()).or_default() += 1;
+        for (place, folder) in folders
+            .iter()
+            .enumerate()
+            .filter(|(_, folder)| !is_plain(folder))
+        {
+            if is_made_up(folder) {
+                add(folder);
+            }
+            *common
+                .entry((server.clone(), place, (*folder).to_owned()))
+                .or_default() += 1;
+        }
+    }
+    for ((server, _, folder), count) in common {
+        if count >= MANY && count == servers[&server] {
+            add(&folder);
         }
     }
     found
+}
+
+fn is_plain(part: &str) -> bool {
+    part.is_empty() || PLAIN_WORDS.contains(&part.to_ascii_lowercase().as_str())
+}
+
+/// Whether a part of an address looks like a token and not like a word.
+fn is_made_up(part: &str) -> bool {
+    const LONG: usize = 20;
+    let has = |is: fn(&u8) -> bool| part.as_bytes().iter().any(is);
+    let is_mixed = has(u8::is_ascii_digit) && has(u8::is_ascii_alphabetic);
+    part.len() >= LONG || part.contains(['@', '%']) || (part.len() >= 8 && is_mixed)
 }
 
 #[cfg(test)]
@@ -352,14 +395,44 @@ mod tests {
 
     #[test]
     fn lists_every_spelling_of_a_secret() {
-        let found = secrets(&channel(
+        let found = secrets(&[channel(
             "http://me:pw@h/live/us%40er/word/1.ts?token=t%3D1",
             &[("Cookie", "c=1")],
-        ));
+        )]);
         for spelling in [
             "me", "pw", "us%40er", "us@er", "word", "t%3D1", "t=1", "c=1",
         ] {
             assert!(found.iter().any(|known| known == spelling));
         }
+    }
+
+    #[test]
+    fn finds_logins_that_no_name_gives_away() {
+        let list = |addresses: &[&str]| {
+            secrets(
+                &addresses
+                    .iter()
+                    .map(|address| channel(address, &[]))
+                    .collect::<Vec<_>>(),
+            )
+        };
+        let has = |found: &[String], text: &str| found.iter().any(|known| known == text);
+        let folders = list(&[
+            "http://h/ann/kestrel/index.m3u8",
+            "http://h/ann/kestrel/2.m3u8",
+            "http://h/ann/kestrel/3.m3u8",
+        ]);
+        assert!(has(&folders, "ann") && has(&folders, "kestrel"));
+        let token = list(&["http://h/hls/live/news.m3u8?st=Ab3dEf9h&q=hd"]);
+        assert!(
+            has(&token, "Ab3dEf9h")
+                && !has(&token, "news")
+                && !has(&token, "hls")
+                && !has(&token, "hd")
+        );
+        assert!(has(
+            &list(&["http://h/a1b2c3d4e5/index.m3u8"]),
+            "a1b2c3d4e5"
+        ));
     }
 }

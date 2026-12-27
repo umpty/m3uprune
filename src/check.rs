@@ -10,7 +10,7 @@ use std::time::{Duration, Instant, SystemTime};
 use crate::account::{self, Account};
 use crate::answer::Answer;
 use crate::doubles::name_without_quality;
-use crate::lane::{Lane, Provider, Round, Stop};
+use crate::lane::{Lane, Patience, Provider, Round, Stop};
 use crate::network::{Network, Settings};
 use crate::probe::{Outcome, probe};
 use crate::request::{Login, Request};
@@ -74,12 +74,19 @@ pub enum Event {
         subjects: Vec<usize>,
         why: Missing,
     },
+    /// So many channels are asked for, at most so many of them in turn.
+    Start {
+        channels: usize,
+        longest: usize,
+    },
     /// The first round is over, and this many channels are asked once more.
     Again(usize),
 }
 
 struct Shared {
     subjects: Vec<Subject>,
+    /// A number for the server of each subject.
+    servers: Vec<usize>,
     plan: Plan,
     network: Network,
     is_stopped: Arc<AtomicBool>,
@@ -104,6 +111,7 @@ pub fn check(
     let is_stopped = Arc::new(AtomicBool::new(false));
     let network = Network::new(&plan.network);
     let shared = Arc::new(Shared {
+        servers: servers(&subjects),
         subjects,
         plan,
         network,
@@ -111,7 +119,16 @@ pub fn check(
     });
     let mut histories = known.to_vec();
     let again_after = shared.plan.again_after;
-    let lanes = lanes(&shared.subjects, &histories, again_after);
+    let lanes = lanes(&shared.subjects, &shared.servers, &histories, again_after);
+    let new = lanes.iter().map(|(lane, _)| lane.new.len());
+    let channels: usize = new.clone().sum();
+    let longest = new
+        .max()
+        .unwrap_or(0)
+        .max(channels.div_ceil(MOST_PROVIDERS_AT_ONCE));
+    if channels > 0 && !tell(Some(Event::Start { channels, longest })) {
+        return false;
+    }
     let first = start(&shared, lanes, Vec::new());
     let Some(lanes) = listen(&first, &mut histories, &mut tell) else {
         is_stopped.store(true, Ordering::Relaxed);
@@ -279,6 +296,7 @@ impl Worker<'_> {
     /// connection when all of them are in use.
     fn open_accounts(&mut self, lane: &mut Lane) -> Result<(), Missing> {
         let mut widths = Vec::new();
+        let mut allowed = Vec::new();
         let mut known: HashSet<(String, &Login)> = HashSet::new();
         let mut closed: Vec<(usize, Missing)> = Vec::new();
         let shared = self.shared;
@@ -312,6 +330,7 @@ impl Worker<'_> {
                 });
             }
             widths.push(width);
+            allowed.push(account.and_then(Account::allowed));
         }
         for (subject, why) in closed {
             let request = &shared.subjects[subject].request;
@@ -333,6 +352,11 @@ impl Worker<'_> {
             width.max(1)
         } else {
             1
+        };
+        lane.allowed = if let [allowed] = allowed[..] {
+            allowed
+        } else {
+            None
         };
         Ok(())
     }
@@ -358,15 +382,10 @@ impl Worker<'_> {
 }
 
 impl Provider for Worker<'_> {
-    fn ask(&mut self, channels: &[usize]) -> Vec<Outcome> {
+    fn ask(&mut self, channels: &[usize], patience: Patience) -> Vec<Outcome> {
         let shared = self.shared;
-        let watch = |subject: usize| {
-            probe(
-                &shared.network,
-                &shared.subjects[subject].request,
-                shared.plan.network.timeout,
-            )
-        };
+        let watch =
+            |subject: usize| probe(&shared.network, &shared.subjects[subject].request, patience);
         if let [only] = channels {
             return vec![watch(*only)];
         }
@@ -419,6 +438,10 @@ impl Provider for Worker<'_> {
         self.tell(Event::Proven(channels.to_vec()));
     }
 
+    fn server(&self, channel: usize) -> usize {
+        self.shared.servers[channel]
+    }
+
     fn is_same_channel(&self, one: usize, other: usize) -> bool {
         let (one, other) = (&self.shared.subjects[one], &self.shared.subjects[other]);
         let is_same_stream = one.request.stream.is_some()
@@ -436,9 +459,24 @@ impl Provider for Worker<'_> {
     }
 }
 
+fn servers(subjects: &[Subject]) -> Vec<usize> {
+    let mut known: HashMap<(String, Option<u16>), usize> = HashMap::new();
+    let number = |subject: &Subject| {
+        let next = known.len();
+        let port = subject.request.url.port_or_known_default();
+        *known.entry((subject.request.host(), port)).or_insert(next)
+    };
+    subjects.iter().map(number).collect()
+}
+
 /// Divides the subjects over providers. Servers with the same login are one
 /// provider, and so are all logins at one server.
-fn lanes(subjects: &[Subject], known: &[History], quiet: Duration) -> Vec<(Lane, Again)> {
+fn lanes(
+    subjects: &[Subject],
+    servers: &[usize],
+    known: &[History],
+    quiet: Duration,
+) -> Vec<(Lane, Again)> {
     let mut parents: Vec<usize> = (0..subjects.len()).collect();
     let mut hosts: HashMap<String, usize> = HashMap::new();
     let mut logins: HashMap<&Login, usize> = HashMap::new();
@@ -461,28 +499,18 @@ fn lanes(subjects: &[Subject], known: &[History], quiet: Duration) -> Vec<(Lane,
         lanes[place].push(index);
     }
     let lane = |members: Vec<usize>| {
-        let has_login = members.iter().any(|index| {
-            let request = &subjects[*index].request;
-            request.login.is_some()
-                || request
-                    .headers
-                    .iter()
-                    .any(|(name, _)| name.eq_ignore_ascii_case("authorization"))
-        });
         let new = members
             .iter()
             .copied()
             .filter(|index| known[*index].first.is_none())
             .collect();
-        let working: Vec<usize> = members
+        let working: Vec<(usize, usize)> = members
             .iter()
             .copied()
             .filter(|index| known[*index].works())
+            .map(|index| (servers[index], index))
             .collect();
-        (
-            Lane::new(members, new, &working, has_login, quiet),
-            Again::default(),
-        )
+        (Lane::new(members, new, &working, quiet), Again::default())
     };
     lanes.into_iter().map(lane).collect()
 }
@@ -527,10 +555,15 @@ mod tests {
         ]
         .map(subject)
         .into();
-        let lanes: Vec<_> = lanes(&subjects, &[History::default(); 5], Duration::ZERO)
-            .into_iter()
-            .map(|(lane, _)| (lane.channels, lane.has_login))
-            .collect();
-        assert_eq!(lanes, [(vec![0, 1, 3], true), (vec![2, 4], false)]);
+        let lanes: Vec<_> = lanes(
+            &subjects,
+            &servers(&subjects),
+            &[History::default(); 5],
+            Duration::ZERO,
+        )
+        .into_iter()
+        .map(|(lane, _)| lane.channels)
+        .collect();
+        assert_eq!(lanes, [vec![0, 1, 3], vec![2, 4]]);
     }
 }

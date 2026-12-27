@@ -31,7 +31,7 @@ Nobody was found who asks a second time later, or who checks that a provider sti
 
 ## What makes this one worth using
 
-It calls no channel dead because of a limit. On the same provider it keeps all 36 working channels and removes the 4 dead ones, for each of the five kinds of refusal, and is refused three or four times while it learns how long the provider wants to rest. It also does when a stream too many gets 404, the answer that looks most like a dead channel. That takes half an hour instead of four minutes, and 24 refusals, never ten in a row.
+It calls no channel dead because of a limit. On the same provider it keeps all 36 working channels. It removes the 4 dead ones when a stream too many gets 403, 429, 458, an empty answer or a short film. When that gets 404, the answer that looks most like a dead channel, it keeps these 4 as unsure. It is refused three to six times while it learns how long the provider wants to rest. No real provider was tried: that needs a subscription of one's own.
 
 ## Stack
 
@@ -60,7 +60,8 @@ One command installs and updates it on Linux, macOS and Windows, with the umpty 
 | `clean` of 50,000 channels | under 1 second | `cargo bench` |
 | Resident memory of `clean` of 50,000 channels | under 150 MB | `cargo bench` |
 | Connections to one provider at the same time | what the account allows, less one, and one when it does not tell | `tests/cli/limits.rs`, where the server counts |
-| Refusals in a row | ten | `src/lane/tests.rs` and `tests/cli/limits.rs` |
+| Questions to a provider | ten for each channel and 200 more | `src/lane/tests.rs`, with 3,000 providers that answer at random |
+| Refusals in a row | ten, and up to thirty when they are 404 and look like channels that are gone | `src/lane/tests.rs` and `tests/cli/limits.rs` |
 
 ## Entry points
 
@@ -68,7 +69,7 @@ One command installs and updates it on Linux, macOS and Windows, with the umpty 
 |---|---|
 | Arguments | Parsed into types first. An address as list is refused, because a command line shows the login to other users. Messages about wrong usage hide logins too |
 | Playlist | Any bytes, up to 512 MiB. Never written to. Names are shown without anything that a terminal obeys |
-| Logins in addresses, headers and file names | Collected from the whole list before anything is written. All output goes through one place that hides them, also inside names of channels. Addresses are never shown. The results on disk hold salted hashes instead of addresses |
+| Logins in addresses, headers and file names | Collected from the whole list before anything is written: the usual places, and what looks made up or is common to all channels of a server. All output goes through one place that hides them, also inside names of channels. Addresses are never shown. The results on disk hold salted hashes instead of addresses |
 | Headers in the list | Only sent when they are plain text and do not change the message itself. A cookie or a login goes only to the server in the list, not to one behind a redirect |
 | Server names | Looked up once, judged, and connected to at that address. Addresses in the own network are refused, in the list and behind redirects and segments, unless `--allow-local` names the server |
 | Answers | Limits on time, size, redirects and the number of variants. Never written anywhere |
@@ -77,11 +78,16 @@ One command installs and updates it on Linux, macOS and Windows, with the umpty 
 
 ## Choices
 
-- **A no counts when it is clear, comes twice, and comes from a provider that works.** Clear is 404, 410 or a server name that does not exist. In between are ten minutes. Before and after the second one a channel that worked before has to work again. Without this, a provider that breaks down with 404 during the check would lose every channel. What remains is a provider that says 404 to everything during the first answer, and again for at most two minutes that lie wholly between two proofs.
-- **The second no is asked for in silence.** A provider may say of a stream too many that it does not exist. So the second time these channels go first, and none is asked for within a minute after a stream.
+- **A no counts only with proof.** It has to be clear: 404 or 410. It has to come twice, ten minutes apart. And a limit cannot be the cause of the second one:
+  1. The same server first gives one stream more in a row than the account allows at the same time, or six when the account does not tell. So at that pace a closed connection is always free again.
+  2. Each question then comes later after a stream than those streams did, and at least a minute.
+  3. After at most twenty questions, a channel that worked still works at the first attempt.
+- **One contradiction is enough to believe nothing.** When a channel that worked is said to be gone, or half of those that were gone come back, no channel of that provider is dead. Without a channel that works at the same server there is no proof either. What remains is a server that says 404 to everything twice, the second time wholly between the last stream and the proof after it.
+- **A name that does not exist needs no channel that works**, because the answer comes from name servers, which know no limit. It counts only while other servers answer. Otherwise a cable that is out makes everything dead.
+- **Every check ends.** A provider gets at most ten questions for each channel and 200 more, whatever it answers. The pause grows to five minutes at most, and a provider that needs more is left alone.
+- **Silence is asked for in short.** The first time a channel gets five seconds to answer, and the second time all of `--timeout`. When twenty in a row stay silent then, the rest gets five seconds again. A channel that starts slowly is so found in the second round.
 - **The pause is learned.** It starts at one second, doubles when a refusal turns out to come from the limit, and halves after twenty channels in a row that work.
 - **The same film for two channels is a notice.** A film that says that there are too many connections looks like a channel. It shows when two channels with different names give the same bytes, end at the same address after a redirect, or give the same segment. A provider that starts every stream with the same announcement is then called unsure, which removes nothing.
-- **A name that does not exist counts only while other servers answer.** Otherwise a cable that is out makes everything dead.
 - **Doubles by name are shown and not removed.** Equal names are used for other countries and time shifts, so the guide or the group has to agree as well, and even then it is a guess.
 - **`clean` asks nobody.** It uses the last check, which may not be older than a day.
 - **The user agent is the name of this program.** Some providers only answer to a player they know: `--user-agent` is there for who wants that.
@@ -94,7 +100,7 @@ One command installs and updates it on Linux, macOS and Windows, with the umpty 
 
 ## Done
 
-- Against a provider that allows one connection, and refuses in each of the known ways, no working channel is called dead and each dead one is found.
+- Against a provider that allows one connection, and refuses in each of the known ways, no working channel is called dead, for connections that count up to five minutes. Each dead one is found, except where 404 is also the answer to a stream too many.
 - `clean` changes no byte of what it keeps.
 - No login in any output, error, or file of its own.
 - Every option, exit code and JSON field is documented and tested.

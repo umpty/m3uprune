@@ -44,13 +44,14 @@ the provider is left alone.
 
 A channel that does not work is asked for again later:
   works        sound or pictures arrived
-  dead         the same clear no twice: 404, 410 or a server name that does not
-               exist, while other channels of the provider worked
+  dead         404 or 410 twice, while other channels of the same server
+               worked and no limit was in the way. Or a server name that does
+               not exist, twice
   refused      401, 403 or 451 twice, while other channels worked
   unsure       anything else, such as no answer in time
   not checked  another protocol than HTTP, or the check stopped before it
-A double is the same stream, the same stream in another format, or the same
-channel by its name.
+A double is the same stream, the same address with other options, the same
+stream in another format, or the same channel by its name.
 
 With --json every line is one channel:
   line     the number of the line with its address
@@ -60,8 +61,8 @@ With --json every line is one channel:
   reason   the same in words, or null
   first    the last answer of the first round, and at in seconds since 1970
   second   likewise for the second round
-  double   null, or kind (same_stream, other_format or same_channel) and the
-           line of the first one
+  double   null, or kind (same_stream, other_options, other_format or
+           same_channel) and the line of the first one
 Logins are replaced by *** everywhere.
 
 Example:
@@ -69,8 +70,8 @@ Example:
 
 const CLEAN_HELP: &str = "\
 Uses the last check of the same list and asks nobody. Two kinds of channels are
-removed: dead ones, and those with exactly the same address as an earlier one.
-Every other line stays as it is, byte for byte.
+removed: dead ones, and those with the same address and the same options as an
+earlier one. Every other line stays as it is, byte for byte.
 
 The check may not be older than a day.
 
@@ -113,7 +114,8 @@ struct Check {
     /// Check only the channels in this group. Can be given more than once
     #[arg(long, value_name = "NAME")]
     group: Vec<String>,
-    /// Go on with the last check of this list, and ask again what was unsure
+    /// Go on with the last check of this list, and ask again what was unsure.
+    /// Works until a day after its last answer
     #[arg(long)]
     resume: bool,
     /// Write one JSON object per line

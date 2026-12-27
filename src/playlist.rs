@@ -15,6 +15,8 @@ pub struct Channel {
     pub address: String,
     /// Headers that the list asks to send, in the order of the list.
     pub headers: Vec<(String, String)>,
+    /// Everything else that the list says about how to play this channel.
+    pub options: Vec<String>,
     /// Lines that go when the channel goes.
     pub lines: Vec<Range<usize>>,
     /// A line that names a group for this channel, and in some players also for
@@ -196,10 +198,13 @@ impl Reader {
             "EXT-X-TARGETDURATION" | "EXT-X-STREAM-INF" | "EXT-X-MEDIA-SEQUENCE" => {
                 return Err(NotAList::Stream);
             }
-            "WEBPROP" => {}
-            _ if key.starts_with("EXTM3U") || key == "PLAYLIST" => return Ok(Next::Go),
-            _ if key.starts_with("EXT") => {}
+            "WEBPROP" | "EXT-X-PLAYLIST-TYPE" => {}
+            // Between the title and the address it can only be about this channel.
+            _ if key.starts_with("EXT") && self.has_title && !is_about_the_list(&key) => {}
             _ => return Ok(Next::Go),
+        }
+        if key != "EXTINF" {
+            self.next.options.push(line.to_owned());
         }
         self.next.lines.push(range);
         Ok(Next::Go)
@@ -211,7 +216,7 @@ impl Reader {
         range: Range<usize>,
         line: &str,
     ) -> Result<Next, NotAList> {
-        if self.channels.is_empty() && !self.has_title && line.starts_with('<') {
+        if self.channels.is_empty() && !self.has_title && is_web_page(line) {
             return Err(NotAList::WebPage);
         }
         if !self.has_title && !line.contains("://") {
@@ -241,6 +246,9 @@ impl Reader {
                 "group-title" => self.next.groups = split_groups(value),
                 "tvg-id" => value.trim().clone_into(&mut self.next.guide_id),
                 "tvg-shift" => value.trim().clone_into(&mut self.next.shift),
+                key if key.starts_with("catchup") || key.starts_with("timeshift") => {
+                    self.next.options.push(format!("{key}={value}"));
+                }
                 "tvg-name" if self.next.name.is_empty() => {
                     value.trim().clone_into(&mut self.next.name);
                 }
@@ -284,6 +292,20 @@ impl Reader {
             }
         }
     }
+}
+
+fn is_web_page(line: &str) -> bool {
+    let line = line.to_ascii_lowercase();
+    ["<!doctype", "<html", "<head", "<?xml"]
+        .iter()
+        .any(|start| line.starts_with(start))
+}
+
+fn is_about_the_list(key: &str) -> bool {
+    matches!(
+        key,
+        "EXTM3U" | "EXTENC" | "EXT-X-VERSION" | "EXT-X-INDEPENDENT-SEGMENTS"
+    )
 }
 
 fn split_groups(value: &str) -> Vec<String> {
@@ -443,6 +465,23 @@ mod tests {
         let list = parse("#EXTINF:-1,Lost\n#EXTINF:-1,A\nhttp://h/1\nhttp://h/2\n");
         assert_eq!(list.channels.len(), 2);
         assert_eq!(list.without(&HashSet::from([0])), b"http://h/2\n");
+    }
+
+    #[test]
+    fn a_stray_line_does_not_make_a_web_page() {
+        let list = parse("http://h/1\n<b>note</b>\nhttp://h/2\n");
+        let kept = Playlist::parse(list.without(&HashSet::from([0]))).unwrap();
+        assert_eq!(kept.channels[0].address, "http://h/2");
+    }
+
+    #[test]
+    fn lines_about_the_whole_list_stay() {
+        let head = "#EXTM3U\n#EXTENC:windows-1252\n#EXT-X-VERSION:3\n#PLAYLIST:Mine\n";
+        let list = parse(&format!(
+            "{head}#EXTVLCOPT:a=1\n#EXTINF:-1,A\n#EXTIMG:x\nhttp://h/1\n"
+        ));
+        assert_eq!(list.without(&HashSet::from([0])), head.as_bytes());
+        assert_eq!(list.channels[0].options, ["#EXTVLCOPT:a=1", "#EXTIMG:x"]);
     }
 
     #[test]
