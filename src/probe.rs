@@ -1,5 +1,6 @@
 //! Watches one channel for a moment and says what came.
 
+use std::cell::RefCell;
 use std::io::Read;
 use std::time::{Duration, Instant};
 
@@ -10,7 +11,7 @@ use crate::answer::Answer;
 use crate::hls::{self, List, Segments};
 use crate::lane::Patience;
 use crate::media::{Content, recognise};
-use crate::network::{Failure, Network, Reply};
+use crate::network::{Cookies, Failure, Network, Reply};
 use crate::request::Request;
 
 /// As much of a stream as is read at most.
@@ -24,7 +25,7 @@ const LONGEST_LIST: usize = 2 * 1024 * 1024;
 /// for a notice, such as a film that says that there are too many connections.
 const SHORT_FILM_BYTES: u64 = 20 * 1024 * 1024;
 const SHORT_FILM_SECONDS: u64 = 180;
-const MOST_VARIANTS: usize = 3;
+const MOST_VARIANTS: usize = 10;
 /// No attempt takes longer than this many times the time for one answer.
 const ANSWERS_IN_AN_ATTEMPT: u32 = 3;
 
@@ -70,6 +71,7 @@ pub fn probe(network: &Network, request: &Request, patience: Patience) -> Outcom
         network,
         request,
         patience,
+        cookies: RefCell::default(),
         deadline: Instant::now() + network.timeout(patience) * ANSWERS_IN_AN_ATTEMPT,
     };
     attempt.watch().unwrap_or_else(|outcome| outcome)
@@ -79,6 +81,7 @@ struct Attempt<'a> {
     network: &'a Network,
     request: &'a Request,
     patience: Patience,
+    cookies: RefCell<Cookies>,
     deadline: Instant,
 }
 
@@ -90,7 +93,7 @@ struct Sample {
 
 impl Attempt<'_> {
     fn watch(&self) -> Result<Outcome, Outcome> {
-        let mut reply = self.open(&self.request.url)?;
+        let mut reply = self.open_own()?;
         let sample = self.sample(&mut reply)?;
         let mut marks = Vec::new();
         if reply.url != self.request.url {
@@ -135,24 +138,32 @@ impl Attempt<'_> {
         })
     }
 
+    /// Opens the address of the channel itself. Only its own no is one about the
+    /// channel.
+    fn open_own(&self) -> Result<Reply, Outcome> {
+        let reply = self.fetch(&self.request.url)?;
+        let gone = if reply.url == self.request.url {
+            Answer::Gone
+        } else {
+            Answer::TargetGone
+        };
+        accept(reply, gone)
+    }
+
+    /// Opens what the list of a channel leads to.
     fn open(&self, url: &Url) -> Result<Reply, Outcome> {
+        accept(self.fetch(url)?, Answer::SegmentsGone)
+    }
+
+    fn fetch(&self, url: &Url) -> Result<Reply, Outcome> {
         if Instant::now() >= self.deadline {
             return Err(Answer::Timeout.into());
         }
-        let reply =
-            self.network
-                .open(url, &self.request.headers, &self.request.url, self.patience)?;
-        let answer = match reply.status {
-            200..=299 => return Ok(reply),
-            401 | 403 | 451 => Answer::Refused(reply.status),
-            404 | 410 => Answer::Gone(reply.status),
-            status => Answer::Status(status),
-        };
-        Err(Outcome {
-            answer,
-            marks: Vec::new(),
-            retry_after: reply.retry_after,
-        })
+        let (headers, home) = (&self.request.headers, &self.request.url);
+        let mut cookies = self.cookies.borrow_mut();
+        Ok(self
+            .network
+            .open(url, headers, home, self.patience, &mut cookies)?)
     }
 
     /// Reads until it is clear what comes and whether it goes on.
@@ -244,10 +255,7 @@ impl Attempt<'_> {
             let found = match self.list(&address) {
                 Ok((url, List::Segments(segments))) => self.segment(&url, &segments, marks),
                 Ok((_, List::Variants(_))) => Err(Answer::Unknown.into()),
-                Err(outcome) => Err(match outcome.answer {
-                    Answer::Gone(status) => Answer::SegmentsGone(status).into(),
-                    _ => outcome,
-                }),
+                Err(outcome) => Err(outcome),
             };
             match found {
                 Err(outcome) if matches!(outcome.answer, Answer::SegmentsGone(_)) => last = outcome,
@@ -293,12 +301,7 @@ impl Attempt<'_> {
         let address = url
             .join(address)
             .map_err(|_| Outcome::from(Answer::Protocol))?;
-        let mut reply = self
-            .open(&address)
-            .map_err(|outcome| match outcome.answer {
-                Answer::Gone(status) => Answer::SegmentsGone(status).into(),
-                _ => outcome,
-            })?;
+        let mut reply = self.open(&address)?;
         let sample = self.sample(&mut reply)?;
         let is_media = match sample.content {
             Content::Media => true,
@@ -322,6 +325,20 @@ impl Attempt<'_> {
             Ok(Answer::Works)
         }
     }
+}
+
+fn accept(reply: Reply, gone: fn(u16) -> Answer) -> Result<Reply, Outcome> {
+    let answer = match reply.status {
+        200..=299 => return Ok(reply),
+        401 | 403 | 451 => Answer::Refused(reply.status),
+        404 | 410 => gone(reply.status),
+        status => Answer::Status(status),
+    };
+    Err(Outcome {
+        answer,
+        marks: Vec::new(),
+        retry_after: reply.retry_after,
+    })
 }
 
 fn is_text(bytes: &[u8]) -> bool {

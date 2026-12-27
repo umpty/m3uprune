@@ -44,9 +44,9 @@ the provider is left alone.
 
 A channel that does not work is asked for again later:
   works        sound or pictures arrived
-  dead         404 or 410 twice, while other channels of the same server
-               worked and no limit was in the way. Or a server name that does
-               not exist, twice
+  dead         its own address says 404 or 410 twice, while other channels of
+               the same server worked and no limit was in the way. Or a server
+               name that does not exist, twice
   refused      401, 403 or 451 twice, while other channels worked
   unsure       anything else, such as no answer in time
   not checked  another protocol than HTTP, or the check stopped before it
@@ -71,7 +71,8 @@ Example:
 const CLEAN_HELP: &str = "\
 Uses the last check of the same list and asks nobody. Two kinds of channels are
 removed: dead ones, and those with the same address and the same options as an
-earlier one. Every other line stays as it is, byte for byte.
+earlier one. Names, logos, numbers, groups and guides may differ. Every other
+line stays as it is, byte for byte.
 
 The check may not be older than a day.
 

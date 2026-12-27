@@ -229,3 +229,23 @@ fn channels_with_other_options_stay() {
     );
     assert_eq!(place.read("new.m3u"), list);
 }
+
+#[test]
+fn another_sound_track_is_another_channel() {
+    let provider = Provider::with(&[("/a", Reply::Live)]);
+    let place = Place::new();
+    let address = provider.address("/a");
+    let list = format!(
+        "#EXTINF:-1 audio-track=\"nl\",NL\n{address}\n#EXTINF:-1 audio-track=\"en\",EN\n{address}\n"
+    );
+    place.write(
+        "list.m3u",
+        format!("{list}#EXTINF:-1 tvg-logo=\"x\" audio-track=\"en\",Again\n{address}\n"),
+    );
+    assert_eq!(place.check(&[]).code, Some(1));
+    assert_eq!(
+        place.run(&["clean", "list.m3u", "-o", "new.m3u"]).code,
+        Some(0)
+    );
+    assert_eq!(place.read("new.m3u"), list);
+}

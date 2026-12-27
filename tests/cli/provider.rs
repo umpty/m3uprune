@@ -24,6 +24,10 @@ pub(crate) enum Reply {
     Garbage,
     /// Gives the first answers in turn, and the last one from then on.
     Turns(Vec<Reply>),
+    /// The first for who sends this cookie, and the second for others.
+    WithCookie(&'static str, Box<Reply>, Box<Reply>),
+    /// A whole answer that sets a cookie.
+    SettingCookie(&'static str, Vec<u8>),
     /// Status and further headers.
     Headers(u16, &'static str),
 }
@@ -141,15 +145,23 @@ fn serve(mut stream: TcpStream, state: &State) {
             .iter()
             .filter(|request| request.starts_with(&start))
             .count();
-        requests.push(request);
+        requests.push(request.clone());
         earlier
     };
-    let reply = state
+    let mut reply = state
         .rules
         .routes
         .get(&path)
         .cloned()
         .unwrap_or(Reply::Status(404));
+    if let Reply::WithCookie(cookie, with, without) = reply {
+        let has_cookie = request.lines().any(|line| {
+            line.split_once(": ").is_some_and(|(name, value)| {
+                name.eq_ignore_ascii_case("cookie") && value.split("; ").any(|pair| pair == cookie)
+            })
+        });
+        reply = if has_cookie { *with } else { *without };
+    }
     // The other side may be gone already, which is no fault here.
     let _ = answer(&mut stream, state, reply, earlier);
 }
@@ -175,6 +187,15 @@ fn answer(
             write!(
                 stream,
                 "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n",
+                body.len()
+            )?;
+            stream.write_all(&body)
+        }
+        Reply::WithCookie(..) => unreachable!("chosen by the request"),
+        Reply::SettingCookie(cookie, body) => {
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nSet-Cookie: {cookie}; Path=/\r\nContent-Length: {}\r\n\r\n",
                 body.len()
             )?;
             stream.write_all(&body)

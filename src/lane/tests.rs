@@ -36,6 +36,8 @@ struct Simulated {
     proven: HashSet<usize>,
     asked: usize,
     over_limit: usize,
+    /// A channel that worked was said to be gone.
+    has_denied: bool,
 }
 
 fn lane(channels: usize) -> Lane {
@@ -74,6 +76,7 @@ impl Simulated {
             proven: HashSet::new(),
             asked: 0,
             over_limit: 0,
+            has_denied: false,
         }
     }
 
@@ -146,7 +149,7 @@ impl Simulated {
         let mut lane = lane(channels);
         lane.width = width;
         lane.allowed = self.tells_allowed.then_some(self.allowed);
-        let most = lane.most_questions();
+        let most = lane.most_questions;
         let result = self.both_rounds(&mut lane, channels);
         assert!(
             self.asked <= most,
@@ -212,6 +215,8 @@ impl Provider for Simulated {
 
     fn record(&mut self, channel: usize, answer: Answer, round: Round) {
         self.first.entry(channel).or_insert(self.now);
+        let has_worked = self.last(channel) == Some(Answer::Works);
+        self.has_denied |= has_worked && answer.is_denial();
         self.answers
             .entry(channel)
             .or_default()
@@ -240,6 +245,9 @@ const REFUSALS: [Refusal; 5] = [
 ];
 
 fn assert_none_too_many(provider: &Simulated, about: &str) {
+    if provider.has_denied {
+        assert_eq!(provider.dead(), HashSet::new(), "{about}");
+    }
     let dead = provider.dead();
     let wrong: Vec<_> = dead.difference(&provider.gone).collect();
     assert_eq!(wrong, [&0; 0], "{about}");
@@ -387,7 +395,7 @@ fn a_provider_that_contradicts_itself_is_left_alone() {
     let mut lane = lane(40);
     let _ = lane.first_round(&mut provider);
     let _ = lane.second_round(&mut provider, &(0..40).collect::<Vec<_>>(), &[]);
-    assert!(provider.0 <= lane.most_questions());
+    assert!(provider.0 <= lane.most_questions);
 }
 
 #[test]
@@ -561,6 +569,49 @@ impl Provider for Random {
 }
 
 #[test]
+fn a_denial_after_a_proof_takes_the_proof_back() {
+    let mut has_denied = 0;
+    // One second at each moment of the second round, with two proofs in it.
+    for from in 740..1100 {
+        let mut provider = Simulated::new(1, 0, Refusal::Status(403));
+        provider.gone = (0..100).filter(|channel| channel % 3 == 1).collect();
+        provider.broken = vec![(from, from + 2)];
+        let _ = provider.check(100, 1);
+        assert_none_too_many(&provider, &format!("down at {from}"));
+        has_denied += usize::from(provider.has_denied);
+    }
+    assert!(has_denied > 0);
+}
+
+#[test]
+fn asks_no_more_than_the_most_questions() {
+    let mut provider = Simulated::new(1, 0, Refusal::Status(403));
+    let mut lane = lane(100);
+    lane.most_questions = 30;
+    assert_eq!(lane.first_round(&mut provider), Err(Stop::Contradictions));
+    assert_eq!(provider.asked, 30);
+}
+
+#[test]
+fn spends_no_time_on_proof_where_a_no_proves_nothing() {
+    for gone in [28, 200, 400] {
+        let mut provider = Simulated::new(1, 75, Refusal::Status(404));
+        provider.gone = (12..12 + gone).collect();
+        provider.tells_allowed = true;
+        assert_eq!(provider.check(12 + gone, 1), Ok(()));
+        assert_eq!(working(&provider, 12 + gone), 12);
+        // Twelve streams with their pause, the search for it, the time until the
+        // second round, and a few seconds for each channel that is gone.
+        let most = 12 * 130 + 900 + 1200 + 5 * gone as u64;
+        assert!(
+            provider.now.as_secs() < most,
+            "{:?} for {gone}",
+            provider.now
+        );
+    }
+}
+
+#[test]
 fn every_check_ends_within_its_bound() {
     for seed in 1_u64..3000 {
         let mut provider = Random {
@@ -578,7 +629,7 @@ fn every_check_ends_within_its_bound() {
             .collect();
         let _ = lane.second_round(&mut provider, &missing, &others);
         assert!(
-            provider.asked <= lane.most_questions(),
+            provider.asked <= lane.most_questions,
             "{} for seed {seed}",
             provider.asked
         );

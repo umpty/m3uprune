@@ -123,12 +123,13 @@ pub struct Lane {
     last: Option<Answer>,
     /// The shortest time after a stream at which the next one was given.
     enough: Option<Duration>,
-    /// The pause at which it gave one stream more in a row than it allows at the
-    /// same time, so that no limit is in the way.
-    sure: Option<Duration>,
     /// It said of a channel that works that it is gone. So this answer says
     /// nothing about a channel here, and none is called dead.
     denies: bool,
+    /// Whether the pause was looked for since then, which is done once.
+    has_searched: bool,
+    /// The most questions in both rounds together, whatever the answers are.
+    pub most_questions: usize,
     /// Channels that worked, for each server, the last one first.
     proofs: BTreeMap<usize, VecDeque<usize>>,
     worked: HashSet<usize>,
@@ -172,6 +173,7 @@ impl Lane {
             known.truncate(MOST_PROOFS);
         }
         Self {
+            most_questions: 10 * channels.len() + 200,
             channels,
             new,
             width: 1,
@@ -182,8 +184,8 @@ impl Lane {
             extra_rest: Duration::ZERO,
             last: None,
             enough: None,
-            sure: None,
             denies: false,
+            has_searched: false,
             proofs,
             worked: working.iter().map(|(_, channel)| *channel).collect(),
             was_gone: HashSet::new(),
@@ -199,12 +201,6 @@ impl Lane {
             seen: HashMap::new(),
             notices: HashSet::new(),
         }
-    }
-
-    /// The most questions that a lane asks in both rounds together, whatever
-    /// the answers are.
-    fn most_questions(&self) -> usize {
-        10 * self.channels.len() + 200
     }
 
     /// Asks for each channel once, and again where the answer may have come
@@ -321,7 +317,7 @@ impl<'a, P: Provider> Run<'a, P> {
     /// Asks when the last stream has ended at least `gap` ago. After an answer
     /// that may come from a limit the whole pause is waited once more.
     fn attempt(&mut self, channels: &[usize], gap: Duration) -> Result<Vec<Answer>, Stop> {
-        if self.lane.asked >= self.lane.most_questions() {
+        if self.lane.asked >= self.lane.most_questions {
             return Err(Stop::Contradictions);
         }
         let rest = match self.lane.last {
@@ -388,7 +384,7 @@ impl<'a, P: Provider> Run<'a, P> {
         }
         if answer != Answer::Works {
             if lane.worked.contains(&channel) {
-                (lane.enough, lane.sure) = (None, None);
+                lane.enough = None;
                 if answer.is_denial() {
                     (lane.denies, lane.width) = (true, 1);
                 }
@@ -473,7 +469,7 @@ impl<'a, P: Provider> Run<'a, P> {
 
     /// Lengthens the pause, or goes back to the one that was enough before.
     fn slow_down(&mut self) {
-        (self.lane.enough, self.lane.sure) = (None, None);
+        self.lane.enough = None;
         self.lane.pause = match self.lane.slower.take() {
             Some(slower) => {
                 self.lane.working_before_faster = self.lane.working_before_faster.saturating_mul(2);
@@ -497,12 +493,12 @@ impl<'a, P: Provider> Run<'a, P> {
                 Ok(())
             };
         }
-        let known = if self.lane.denies {
-            self.lane.sure
-        } else {
-            self.lane.enough
-        };
-        let is_clear = known.is_some_and(|known| known <= gap);
+        // From here on a no proves nothing, so no time is spent on proof. The
+        // pause is looked for once, to find the channels that work.
+        if self.lane.denies && self.lane.has_searched {
+            return Ok(());
+        }
+        let is_clear = !self.lane.denies && self.lane.enough.is_some_and(|enough| enough <= gap);
         if is_clear && self.lane.gone < GONE_BEFORE_PROOF {
             return Ok(());
         }
@@ -538,7 +534,6 @@ impl<'a, P: Provider> Run<'a, P> {
                     .unwrap_or(ALLOWED_AT_MOST)
                     .min(MOST_ALLOWED);
                 if given > allowed {
-                    self.lane.sure = Some(gap);
                     break;
                 }
                 if given > 1 && certainty == Certainty::Likely && !self.lane.denies {
@@ -553,6 +548,7 @@ impl<'a, P: Provider> Run<'a, P> {
             self.slow_down();
             self.miss(answer)?;
         }
+        self.lane.has_searched = self.lane.denies;
         Ok(())
     }
 
@@ -695,7 +691,7 @@ impl<'a, P: Provider> Run<'a, P> {
         for channel in channels {
             let gap = self.lane.pause.max(self.lane.quiet);
             let answer = self.ask_one(*channel, gap)?;
-            if answer.is_denial() {
+            if answer.is_gone() {
                 gone.push(*channel);
             } else if answer.is_trouble() {
                 self.settle(*channel, answer)?;

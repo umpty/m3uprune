@@ -66,6 +66,62 @@ impl Read for Reply {
     }
 }
 
+/// The cookies of one attempt to watch a channel, each for the server that set
+/// it.
+#[derive(Debug, Default)]
+pub struct Cookies(Vec<Cookie>);
+
+#[derive(Debug)]
+struct Cookie {
+    host: String,
+    is_secure: bool,
+    name: String,
+    value: String,
+}
+
+const MOST_COOKIES: usize = 50;
+const LONGEST_COOKIE: usize = 4096;
+
+impl Cookies {
+    fn keep(&mut self, url: &Url, header: &str) {
+        let mut parts = header.split(';').map(str::trim);
+        let Some((name, value)) = parts.next().and_then(|pair| pair.split_once('=')) else {
+            return;
+        };
+        let is_removed = parts.any(|part| part.eq_ignore_ascii_case("max-age=0"));
+        let host = url.host_str().unwrap_or_default();
+        self.0
+            .retain(|known| known.host != host || known.name != name);
+        if !is_removed && header.len() <= LONGEST_COOKIE && self.0.len() < MOST_COOKIES {
+            self.0.push(Cookie {
+                host: host.to_owned(),
+                is_secure: url.scheme() == "https",
+                name: name.to_owned(),
+                value: value.to_owned(),
+            });
+        }
+    }
+
+    /// The header for a server, with what the playlist asks to send in front.
+    fn header(&self, url: &Url, from_list: Option<&str>) -> Option<String> {
+        let is_for = |cookie: &&Cookie| {
+            Some(cookie.host.as_str()) == url.host_str()
+                && (!cookie.is_secure || url.scheme() == "https")
+        };
+        let own = self
+            .0
+            .iter()
+            .filter(is_for)
+            .map(|cookie| format!("{}={}", cookie.name, cookie.value));
+        let all: Vec<String> = from_list
+            .map(str::to_owned)
+            .into_iter()
+            .chain(own)
+            .collect();
+        (!all.is_empty()).then(|| all.join("; "))
+    }
+}
+
 pub struct Network {
     patient: Agent,
     impatient: Agent,
@@ -99,17 +155,18 @@ impl Network {
         headers: &[(String, String)],
         home: &Url,
         patience: Patience,
+        cookies: &mut Cookies,
     ) -> Result<Reply, Failure> {
         let mut url = url.clone();
         for hop in 0..=MOST_REDIRECTS {
-            let reply =
-                self.ask(&url, headers, home, patience)
-                    .map_err(|failure| match failure {
-                        Failure::Local { .. } => Failure::Local {
-                            is_redirect: hop > 0 || !is_same_server(&url, home),
-                        },
-                        failure => failure,
-                    })?;
+            let reply = self
+                .ask(&url, headers, home, patience, cookies)
+                .map_err(|failure| match failure {
+                    Failure::Local { .. } => Failure::Local {
+                        is_redirect: hop > 0 || !is_same_server(&url, home),
+                    },
+                    failure => failure,
+                })?;
             let Answered::Elsewhere(target) = reply else {
                 let Answered::Here(reply) = reply else {
                     continue;
@@ -127,6 +184,7 @@ impl Network {
         headers: &[(String, String)],
         home: &Url,
         patience: Patience,
+        cookies: &mut Cookies,
     ) -> Result<Answered, Failure> {
         if !matches!(url.scheme(), "http" | "https") {
             return Err(Failure::Redirect);
@@ -137,18 +195,31 @@ impl Network {
             .parse()
             .map_err(|_| Failure::Protocol)?;
         let mut request = self.agent(patience).get(uri);
+        let mut from_list = None;
         for (name, value) in headers {
+            if name.eq_ignore_ascii_case("cookie") {
+                from_list = is_same_server(url, home).then_some(value.as_str());
+                continue;
+            }
             let is_harmless =
                 matches!(name.to_ascii_lowercase().as_str(), "user-agent" | "referer");
             if is_harmless || is_same_server(url, home) {
                 request = request.header(name, value);
             }
         }
+        if let Some(value) = cookies.header(url, from_list) {
+            request = request.header(header::COOKIE, value);
+        }
         let response = request.call().map_err(|error| self.failure(&error))?;
         *self
             .last_answer
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
+        for cookie in response.headers().get_all(header::SET_COOKIE) {
+            if let Ok(cookie) = cookie.to_str() {
+                cookies.keep(url, cookie);
+            }
+        }
         let header = |name| {
             response
                 .headers()
@@ -373,6 +444,33 @@ mod tests {
         );
         assert_eq!(judge("tv.lan", &["192.168.1.1:80"]), Ok(1));
         assert_eq!(judge("h", &[]), Err(NameError::Trouble));
+    }
+
+    #[test]
+    fn cookies_go_back_to_the_server_that_set_them() {
+        let url = |address: &str| Url::parse(address).unwrap();
+        let mut cookies = Cookies::default();
+        cookies.keep(&url("http://a/x"), "one=1; Path=/; HttpOnly");
+        cookies.keep(&url("https://a/x"), "two=2");
+        cookies.keep(&url("http://b/"), "other=3");
+        cookies.keep(&url("http://a/"), "no name");
+        assert_eq!(
+            cookies.header(&url("http://a:81/y"), None).as_deref(),
+            Some("one=1")
+        );
+        assert_eq!(
+            cookies
+                .header(&url("https://a/"), Some("list=0"))
+                .as_deref(),
+            Some("list=0; one=1; two=2")
+        );
+        assert_eq!(cookies.header(&url("http://c/"), None), None);
+        cookies.keep(&url("http://a/"), "one=4");
+        cookies.keep(&url("https://a/"), "two=; Max-Age=0");
+        assert_eq!(
+            cookies.header(&url("https://a/"), None).as_deref(),
+            Some("one=4")
+        );
     }
 
     #[test]

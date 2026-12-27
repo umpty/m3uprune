@@ -8,7 +8,7 @@ use serde::Serialize;
 use crate::doubles::{Double, Likeness};
 use crate::playlist::Channel;
 use crate::request::Request;
-use crate::text::{Mask, escape_json};
+use crate::text::{Mask, escape, escape_json};
 use crate::verdict::{Attempt, History, Kind, Verdict};
 
 /// One channel of the list with all that was found out about it.
@@ -163,7 +163,7 @@ fn row(
         out,
         "{label:<8} line {:<6} {name:<NAME_WIDTH$} {}",
         channel.line,
-        mask.show(reason)
+        escape(reason)
     )
 }
 
