@@ -142,10 +142,10 @@ impl Attempt<'_> {
     /// channel.
     fn open_own(&self) -> Result<Reply, Outcome> {
         let reply = self.fetch(&self.request.url)?;
-        let gone = if reply.url == self.request.url {
-            Answer::Gone
-        } else {
+        let gone = if reply.is_redirected {
             Answer::TargetGone
+        } else {
+            Answer::Gone
         };
         accept(reply, gone)
     }

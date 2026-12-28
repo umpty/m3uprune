@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use super::list::{List, findings, is_old, read_list, store};
-use super::{Clean, Failure, count, failed, print};
+use super::{Clean, Failure, cause, count, failed, print};
 use crate::console::Console;
 use crate::doubles::Likeness;
 use crate::playlist::Playlist;
@@ -48,8 +48,9 @@ pub(super) fn run(options: &Clean, console: &mut Console) -> Result<ExitCode, Fa
         Output::File((path, permissions)) => {
             write_whole(&path, &kept, permissions).map_err(|error| {
                 failed(format!(
-                    "cannot write {}: {error}",
-                    foreign(&path.display().to_string())
+                    "cannot write {}: {}",
+                    foreign(&path.display().to_string()),
+                    cause(&error)
                 ))
             })?;
             if !options.quiet {
@@ -77,7 +78,7 @@ enum Output {
 fn last_check(list: &List) -> Result<Results, Failure> {
     let results = store()?
         .load(&list.name)
-        .map_err(|error| failed(format!("cannot use the last check: {error}")))?;
+        .map_err(|error| failed(format!("cannot use the last check: {}", cause(&error))))?;
     let Some(results) = results else {
         return Err(failed(
             "this list was not checked yet. Run m3uprune check first",
@@ -182,10 +183,10 @@ fn target(
         {
             return Ok((output.to_owned(), None));
         }
-        data => data.map_err(|error| failed(format!("cannot write {shown}: {error}")))?,
+        data => data.map_err(|error| failed(format!("cannot write {shown}: {}", cause(&error))))?,
     };
     let path = fs::canonicalize(output)
-        .map_err(|error| failed(format!("cannot write {shown}: {error}")))?;
+        .map_err(|error| failed(format!("cannot write {shown}: {}", cause(&error))))?;
     if fs::canonicalize(input).is_ok_and(|input| input == path) {
         return Err(failed(
             "the new list cannot take the place of the old one. Give another name",

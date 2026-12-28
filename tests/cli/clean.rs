@@ -238,6 +238,7 @@ fn another_sound_track_is_another_channel() {
     let list = format!(
         "#EXTINF:-1 audio-track=\"nl\",NL\n{address}\n#EXTINF:-1 audio-track=\"en\",EN\n{address}\n"
     );
+    let list = format!("{list}#EXTINF:-1 audio-track=\"en\",Other\n#MYPLAYER:sub=nl\n{address}\n");
     place.write(
         "list.m3u",
         format!("{list}#EXTINF:-1 tvg-logo=\"x\" audio-track=\"en\",Again\n{address}\n"),

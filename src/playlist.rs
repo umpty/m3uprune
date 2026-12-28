@@ -201,7 +201,15 @@ impl Reader {
             "WEBPROP" | "EXT-X-PLAYLIST-TYPE" => {}
             // Between the title and the address it can only be about this channel.
             _ if key.starts_with("EXT") && self.has_title && !is_about_the_list(&key) => {}
-            _ => return Ok(Next::Go),
+            // Not known, so it stays in the list. It may be for a player that is
+            // not known either, which plays this channel in another way.
+            _ => {
+                let is_option = line.contains(':') && !key.contains(char::is_whitespace);
+                if (self.has_title || is_option) && !is_about_the_list(&key) {
+                    self.next.options.push(line.to_owned());
+                }
+                return Ok(Next::Go);
+            }
         }
         if key != "EXTINF" {
             self.next.options.push(line.to_owned());
@@ -320,7 +328,7 @@ fn is_web_page(line: &str) -> bool {
 fn is_about_the_list(key: &str) -> bool {
     matches!(
         key,
-        "EXTM3U" | "EXTENC" | "EXT-X-VERSION" | "EXT-X-INDEPENDENT-SEGMENTS"
+        "EXTM3U" | "PLAYLIST" | "EXTENC" | "EXT-X-VERSION" | "EXT-X-INDEPENDENT-SEGMENTS"
     )
 }
 

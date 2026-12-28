@@ -5,7 +5,7 @@ use std::io::{self, Read};
 use std::path::Path;
 use std::time::Duration;
 
-use super::{Failure, failed};
+use super::{Failure, cause, failed};
 use crate::check::now;
 use crate::console::Console;
 use crate::doubles::{self, Double};
@@ -50,7 +50,8 @@ pub(super) fn read_list(path: &Path, console: &mut Console) -> Result<List, Fail
         }
         Ok(bytes)
     };
-    let bytes = read().map_err(|error| failed(format!("cannot read {shown}: {error}")))?;
+    let bytes =
+        read().map_err(|error| failed(format!("cannot read {shown}: {}", cause(&error))))?;
     if bytes.len() as u64 > LONGEST_LIST {
         return Err(failed(format!("{shown} is larger than 512 MiB")));
     }
@@ -58,10 +59,10 @@ pub(super) fn read_list(path: &Path, console: &mut Console) -> Result<List, Fail
         Store::name(&bytes)
     } else {
         let path = fs::canonicalize(path)
-            .map_err(|error| failed(format!("cannot read {shown}: {error}")))?;
+            .map_err(|error| failed(format!("cannot read {shown}: {}", cause(&error))))?;
         Store::name(path.as_os_str().as_encoded_bytes())
     };
-    let playlist = Playlist::parse(bytes).map_err(|error| failed(format!("{shown} {error}")))?;
+    let playlist = Playlist::parse(bytes).map_err(|reason| failed(format!("{shown} {reason}")))?;
     console.mask = Mask::new(secrets(&playlist.channels));
     let requests: Vec<_> = playlist.channels.iter().map(Request::new).collect();
     let known: Vec<Option<Request>> = requests

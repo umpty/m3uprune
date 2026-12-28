@@ -122,3 +122,57 @@ fn a_login_does_not_change_the_words_of_the_program() {
             .contains("asked line 3 *** b: works")
     );
 }
+
+#[test]
+fn a_login_that_is_a_word_in_names_and_groups_stays_hidden() {
+    for lists in [
+        [
+            ("", "Welcome kestrel"),
+            ("", "User kestrel / wachtw"),
+            ("", "Password: wachtw"),
+            ("", "News"),
+        ],
+        [
+            ("VIP kestrel", "ch kestrel"),
+            ("wachtw", "One"),
+            ("", "Two"),
+            ("", "Three"),
+        ],
+    ] {
+        let provider = Provider::with(&[("/kestrel/wachtw/4.ts", Reply::Live)]);
+        let place = Place::new();
+        let mut list = "#EXTM3U\n".to_owned();
+        for (number, (group, name)) in lists.iter().enumerate() {
+            let address = provider.address(&format!("/kestrel/wachtw/{}.ts", number + 1));
+            list.extend([
+                "#EXTINF:-1 group-title=\"",
+                group,
+                "\",",
+                name,
+                "\n",
+                &address,
+                "\n",
+            ]);
+        }
+        place.write("list.m3u", &list);
+        std::fs::create_dir(place.path("kestrel")).unwrap();
+        let runs = [
+            place.check(&["--verbose"]),
+            place.check(&["--json"]),
+            place.run(&["clean", "list.m3u", "--dry-run"]),
+            place.run(&["clean", "list.m3u", "-o", "kestrel/wachtw/new.m3u"]),
+        ];
+        let is_login = |text: &str| text.contains("kestrel") || text.contains("wachtw");
+        for ran in &runs {
+            assert!(
+                !is_login(&ran.out) && !is_login(&ran.err),
+                "{}{}",
+                ran.out,
+                ran.err
+            );
+        }
+        assert!(runs[2].out.contains("dead"), "{}", runs[2].out);
+        assert_eq!(runs[3].code, Some(3));
+        assert!(!is_login(&std::fs::read_to_string(place.state()).unwrap()));
+    }
+}

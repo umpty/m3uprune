@@ -334,6 +334,17 @@ fn finds_the_way_of_a_player_through_a_list() {
         ("/gap/a.ts", *segment()),
         ("/twenty/index.m3u8", text(&twenty)),
         ("/elsewhere", Reply::Redirect("/nothing".into())),
+        (
+            "/round",
+            Reply::WithCookie(
+                "way=round",
+                gone(),
+                Box::new(Reply::Headers(
+                    302,
+                    "Location: /round\r\nSet-Cookie: way=round",
+                )),
+            ),
+        ),
     ]);
     let cases = [
         ("/cookie/index.m3u8", "works", ""),
@@ -345,6 +356,7 @@ fn finds_the_way_of_a_player_through_a_list() {
             "unsure",
             "its list answers, its segments are 404",
         ),
+        ("/round", "unsure", "leads to an address that is 404"),
         ("/elsewhere", "unsure", "leads to an address that is 404"),
         ("/nothing", "dead", "404, twice"),
     ];

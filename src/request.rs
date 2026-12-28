@@ -246,13 +246,7 @@ pub fn secrets(channels: &[Channel]) -> Vec<String> {
             add(file.split('.').next().unwrap_or_default());
         }
         if login_in_path(&url).is_some() {
-            // Without `/live/` in front, it may as well be a path of words.
-            let is_plain_path = folders.len() == 2;
-            for folder in folders.iter().rev().take(2) {
-                if !(is_plain_path && words.contains(&folder.to_lowercase())) {
-                    add(folder);
-                }
-            }
+            folders.iter().rev().take(2).for_each(|folder| add(folder));
         }
         let server = url.host_str().unwrap_or_default().to_owned();
         *servers.entry(server.clone()).or_default() += 1;
