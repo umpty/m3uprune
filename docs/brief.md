@@ -88,7 +88,7 @@ One command installs and updates it on Linux, macOS and Windows, with the umpty 
 - **Silence is asked for in short.** The first time a channel gets five seconds to answer, and the second time all of `--timeout`. When twenty in a row stay silent then, the rest gets five seconds again. A channel that starts slowly is so found in the second round.
 - **The pause is learned.** It starts at one second, doubles when a refusal turns out to come from the limit, and halves after twenty channels in a row that work.
 - **The same film for two channels is a notice.** A film that says that there are too many connections looks like a channel. It shows when two channels with different names give the same bytes, end at the same address after a redirect, or give the same segment. A provider that starts every stream with the same announcement is then called unsure, which removes nothing.
-- **Doubles have the same address and the same options.** Every line and attribute counts, except the name, logo, number, group and guide, which only describe.
+- **Doubles have the same address and the same options.** Every line of a channel and every attribute counts, also those that are not known here, except the name, logo, number, group and guide, which only describe.
 - **Cookies live for one attempt**, and go back only to the server that set them.
 - **Doubles by name are shown and not removed.** Equal names are used for other countries and time shifts, so the guide or the group has to agree as well, and even then it is a guess.
 - **`clean` asks nobody.** It uses the last check, which may not be older than a day.

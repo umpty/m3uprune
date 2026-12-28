@@ -55,6 +55,7 @@ pub struct Reply {
     pub status: u16,
     /// Where the answer came from after all redirects.
     pub url: Url,
+    pub is_redirected: bool,
     pub length: Option<u64>,
     pub retry_after: Option<Duration>,
     body: Box<dyn Read + Send>,
@@ -171,7 +172,10 @@ impl Network {
                 let Answered::Here(reply) = reply else {
                     continue;
                 };
-                return Ok(reply);
+                return Ok(Reply {
+                    is_redirected: hop > 0,
+                    ..reply
+                });
             };
             url = target;
         }
@@ -239,6 +243,7 @@ impl Network {
         Ok(Answered::Here(Reply {
             status,
             url: url.clone(),
+            is_redirected: false,
             length: number(header::CONTENT_LENGTH),
             retry_after: number(header::RETRY_AFTER).map(Duration::from_secs),
             body: Box::new(response.into_body().into_reader()),

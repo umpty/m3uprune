@@ -96,7 +96,7 @@ After ten bad answers in a row a provider is left alone. A 404 only counts as on
 
 ### What it does with your login
 
-The addresses in a list hold your user name and password. They go to the server in the list and nowhere else. No address is ever shown. A login is replaced by `***` when it is in the name of a channel, as far as an address shows what is a login: a user name and password in the usual places, a value with a name such as `token`, and any part that looks made up or that all channels of a server have in common. A word that also names groups or several channels is left alone there. The results of a check are kept for a month, with hashes instead of addresses.
+The addresses in a list hold your user name and password. They go to the server in the list and nowhere else. No address is ever shown. A login is replaced by `***` when it is in the name of a channel, as far as an address shows what is a login: a user name and password in the usual places, a value with a name such as `token`, and any part that looks made up or that all channels of a server have in common. When only that last sign says so, a word that also names a group or several channels stays readable. The results of a check are kept for a month, with hashes instead of addresses.
 
 ### What to know
 

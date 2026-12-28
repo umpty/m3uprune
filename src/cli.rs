@@ -9,7 +9,7 @@ use std::time::Duration;
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 
 use crate::console::{Console, Loudness};
-use crate::text::Mask;
+use crate::text::{Mask, foreign};
 
 mod check;
 mod clean;
@@ -230,6 +230,11 @@ impl From<io::Error> for Failure {
     }
 }
 
+/// The words of the system, which may hold a path.
+fn cause(error: &impl Display) -> String {
+    foreign(&error.to_string())
+}
+
 fn failed(message: impl Display) -> Failure {
     Failure::Told(message.to_string())
 }
@@ -264,7 +269,7 @@ pub fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(Failure::Output(error)) => {
-            console.complain(&format!("cannot write the output: {error}"));
+            console.complain(&format!("cannot write the output: {}", cause(&error)));
             ExitCode::from(NOT_FINISHED)
         }
         Err(Failure::Told(message)) => {

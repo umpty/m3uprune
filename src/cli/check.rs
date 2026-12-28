@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use signal_hook::consts::{SIGINT, SIGTERM};
 
 use super::list::{List, findings, is_old, read_list, store};
-use super::{Check, FOUND, Failure, KILLED_BY_SIGNAL, NOT_FINISHED, count, failed};
+use super::{Check, FOUND, Failure, KILLED_BY_SIGNAL, NOT_FINISHED, cause, count, failed};
 use crate::account::Account;
 use crate::check::{self, Event, Plan, Subject, now};
 use crate::console::Console;
@@ -93,7 +93,8 @@ pub(super) fn run(options: &Check, console: &mut Console) -> Result<ExitCode, Fa
 
 fn cannot_keep(error: &io::Error) -> Failure {
     failed(format!(
-        "cannot keep the results: {error}. With --resume, what was not kept is asked for again"
+        "cannot keep the results: {}. With --resume, what was not kept is asked for again",
+        cause(error)
     ))
 }
 
@@ -114,7 +115,7 @@ fn listen_to_signals() -> Result<Arc<AtomicUsize>, Failure> {
     let signal = Arc::new(AtomicUsize::new(0));
     for (number, value) in [(SIGINT, 2), (SIGTERM, 15)] {
         signal_hook::flag::register_usize(number, Arc::clone(&signal), value)
-            .map_err(|error| failed(format!("cannot listen to signals: {error}")))?;
+            .map_err(|error| failed(format!("cannot listen to signals: {}", cause(&error))))?;
     }
     Ok(signal)
 }
@@ -222,7 +223,8 @@ impl<'a> Log<'a> {
             && !std::mem::replace(&mut self.has_complained, true)
         {
             console.complain(&format!(
-                "cannot keep the results, the check goes on: {error}"
+                "cannot keep the results, the check goes on: {}",
+                cause(&error)
             ));
         }
         self.saved = Instant::now();
@@ -277,15 +279,22 @@ fn select(playlist: &Playlist, groups: &[String]) -> Result<Vec<usize>, Failure>
 
 fn prepare(options: &Check, store: &Store, name: &str) -> Result<Results, Failure> {
     let new = || {
-        Results::new(now(), options.again_after)
-            .map_err(|error| failed(format!("the system gives no random numbers: {error}")))
+        Results::new(now(), options.again_after).map_err(|error| {
+            failed(format!(
+                "the system gives no random numbers: {}",
+                cause(&error)
+            ))
+        })
     };
     if !options.resume {
         return new();
     }
-    let known = store
-        .load(name)
-        .map_err(|error| failed(format!("cannot go on with the last check: {error}")))?;
+    let known = store.load(name).map_err(|error| {
+        failed(format!(
+            "cannot go on with the last check: {}",
+            cause(&error)
+        ))
+    })?;
     let Some(mut results) = known else {
         return Err(failed("there is no check of this list to go on with"));
     };
