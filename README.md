@@ -4,8 +4,6 @@
 
 Finds dead and double channels in an IPTV playlist without breaking the limits of the provider.
 
-Not released yet.
-
 ## Install and update
 
 Linux and macOS:
