@@ -56,21 +56,13 @@ m3uprune check --resume list.m3u
 
 `m3uprune help check` and `m3uprune help clean` describe every option, the JSON output and the exit codes. `m3uprune completions <shell>` prints a completion script and `m3uprune man` the manual page.
 
-It was tested against made up providers that behave badly on purpose, and not yet against a real one. Look at `clean --dry-run` before you trust it.
+Look at `clean --dry-run` before you trust it.
 
 ### How long it takes
 
 Most accounts allow one connection, and many providers count it for a while after it is closed. A tool that asks faster is refused, and calls channels dead that work. So this one watches one channel at a time for each provider, and learns how long the pause has to be. When the account says that it allows more connections, it uses up to four and leaves one free for you. Different providers are asked at the same time.
 
-| For one provider | Time |
-|---|---|
-| 120 channels that work, without delay at the server | 2 minutes, one second each |
-| 40 channels, of which 4 are gone, and a connection that counts for 2 seconds | 14 minutes |
-| The same, and a connection that counts for 10 seconds | 22 minutes |
-| 40 channels, of which 28 are gone, a connection that counts for 75 seconds, and 404 for a stream too many | 41 minutes, or 49 when the account does not tell what it allows |
-| The same with 412 channels, of which 400 are gone | 47 minutes |
-| Each channel that does not answer, over both rounds | 17 seconds |
-| Each channel that works, where a connection counts for 75 seconds | 2 minutes |
+A channel that works takes about a second, or longer when the provider counts a connection long. Channels that are gone or do not answer take much longer, because each one is asked again.
 
 Real servers take longer to start a stream. For 20,000 channels count on 6 hours at the very least, and on a day or more when many do not answer: use `--group` to check a part. As soon as one channel does not work, the check takes at least eleven minutes, because it is asked for again. The check starts with an estimate. Ctrl-C stops it, and `--resume` goes on with it until a day after the last answer.
 
